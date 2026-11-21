@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Setor de Compras - Controle de Reposição</title>
+  <link rel="stylesheet" href="/web/css/compras.css" />
+</head>
+<body>
+  <header>
+    <h1>🛒 Setor de Compras - Controle de Reposição</h1>
+    <button class="btn-voltar" onclick="window.location.href='/'">Voltar ao Menu</button>
+  </header>
+
+  <main class="container">
+    <div class="barra-topo">
+      <input id="input-busca" type="text" placeholder="Pesquisar por Código ou Produto..." autocomplete="off" />
+      <div class="legenda">
+        <span class="dot-alerta"></span> Estoque abaixo ou igual ao mínimo
+      </div>
+    </div>
+
+    <div class="tabela-wrapper">
+      <table>
+        <thead>
+          <tr>
+            <th class="centro">CÓDIGO</th>
+            <th>PRODUTO</th>
+            <th class="centro">SETOR</th>
+            <th class="centro">QTD. ATUAL</th>
+            <th class="centro">ESTOQUE MÍN.</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-compras"></tbody>
+      </table>
+    </div>
+
+    <div class="painel-controle">
+      <div id="lbl-selecionado" class="info-selecionado">
+        Clique em um produto na tabela para ajustar o estoque mínimo.
+      </div>
+      <div class="grupo-ajuste">
+        <label for="input-novo-minimo">Novo Estoque Mínimo:</label>
+        <input id="input-novo-minimo" type="number" min="0" placeholder="Ex: 15" />
+        <button id="btn-atualizar" class="btn-atualizar" disabled onclick="atualizarEstoqueMinimo()">
+          Atualizar Produto Selecionado
+        </button>
+      </div>
+    </div>
+  </main>
+
+  <script src="/web/js/compras.js"></script>
+</body>
+</html>

@@ -1,0 +1,83 @@
+* { box-sizing: border-box; font-family: Arial, sans-serif; margin: 0; padding: 0; }
+body { min-height: 100vh; background: #1e1e24; color: #fff; overflow-x: hidden; }
+
+/* Fundo Carrossel */
+#bg-carrossel {
+  position: fixed; inset: 0; z-index: -1;
+  background-size: cover; background-position: center;
+  transition: background-image 0.8s ease-in-out;
+  filter: brightness(0.45);
+}
+
+/* Tela de Login */
+#tela-login {
+  min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;
+}
+.card-login {
+  background: rgba(30, 30, 36, 0.92); padding: 40px; border-radius: 16px;
+  width: 100%; max-width: 400px; box-shadow: 0 12px 32px rgba(0,0,0,0.45);
+}
+.card-login h1 { text-align: center; margin-bottom: 25px; font-size: 26px; }
+.campo { margin-bottom: 16px; }
+.campo label { display: block; font-weight: bold; margin-bottom: 6px; font-size: 14px; }
+.campo input {
+  width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #444;
+  background: #2b2b34; color: #fff; font-size: 16px;
+}
+.btn-entrar {
+  width: 100%; padding: 14px; border: none; border-radius: 8px; cursor: pointer;
+  background: #1f6aa5; color: #fff; font-size: 16px; font-weight: bold; margin-top: 10px;
+}
+.btn-entrar:hover { background: #175282; }
+#erro-login { color: #ff6b6b; text-align: center; margin-top: 12px; font-size: 14px; min-height: 20px; }
+
+/* Dashboard */
+#tela-dashboard {
+  display: none; min-height: 100vh; background: #1e1e24;
+  flex-direction: column; align-items: center; padding: 40px 20px;
+}
+.dash-header { text-align: center; margin-bottom: 40px; }
+.dash-header h1 { font-size: 30px; margin-bottom: 8px; }
+.dash-header p { color: #aaa; font-size: 16px; }
+.grid-botoes {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 20px; width: 100%; max-width: 760px; margin-bottom: 40px;
+}
+.btn-modulo {
+  padding: 26px 20px; border: none; border-radius: 12px; color: #fff;
+  font-size: 17px; font-weight: bold; cursor: pointer; transition: transform 0.15s;
+}
+.btn-modulo:hover { transform: translateY(-2px); opacity: 0.92; }
+.btn-sair {
+  padding: 12px 36px; border: none; border-radius: 8px; background: #c0392b;
+  color: #fff; font-size: 15px; font-weight: bold; cursor: pointer;
+}
+
+/* Modal Central de Liberações */
+.modal-bg {
+  display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75);
+  align-items: center; justify-content: center; z-index: 100; padding: 16px;
+}
+.modal {
+  background: #272730; padding: 28px; border-radius: 14px; width: 100%;
+  max-width: 460px; text-align: center; box-shadow: 0 12px 32px rgba(0,0,0,0.5);
+}
+.modal h2 { font-size: 22px; margin-bottom: 16px; }
+.box-pedido {
+  background: #1a1a20; border-radius: 10px; padding: 20px; margin-bottom: 20px;
+  min-height: 110px; display: flex; flex-direction: column; justify-content: center;
+  font-size: 15px; line-height: 1.6; color: #ccc;
+}
+.box-pedido.pendente { border: 2px solid #f39c12; color: #fff; }
+.acoes-modal { display: flex; gap: 12px; margin-bottom: 12px; }
+.acoes-modal button {
+  flex: 1; padding: 14px; border: none; border-radius: 8px; color: #fff;
+  font-size: 15px; font-weight: bold; cursor: pointer;
+}
+.acoes-modal button:disabled { opacity: 0.35; cursor: not-allowed; }
+.btn-aprovar { background: #27ae60; }
+.btn-negar { background: #c0392b; }
+.btn-fechar-modal {
+  width: 100%; padding: 11px; border: none; border-radius: 8px;
+  background: #444; color: #fff; font-size: 14px; font-weight: bold; cursor: pointer;
+}

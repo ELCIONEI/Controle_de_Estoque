@@ -1,0 +1,14 @@
+﻿# Ambiente Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+
+# Segredos e variáveis de ambiente
+.env
+
+# Sistema e IDEs
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

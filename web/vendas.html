@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Histórico de Vendas</title>
+  <link rel="stylesheet" href="/web/css/vendas.css" />
+</head>
+<body>
+  <header>
+    <h1>📊 Histórico de Vendas</h1>
+    <button class="btn-voltar" onclick="window.location.href='/'">Voltar ao Menu</button>
+  </header>
+
+  <main id="conteudo-vendas" class="container" style="display: none;">
+    <div class="barra-topo">
+      <input id="input-busca" type="text" placeholder="Pesquisar por Cupom ou Operador..." autocomplete="off" />
+      <span class="dica">Dica: Clique em uma venda para auditar os itens do cupom.</span>
+    </div>
+
+    <div class="tabela-wrapper">
+      <table>
+        <thead>
+          <tr>
+            <th class="centro">CUPOM FISCAL</th>
+            <th class="centro">DATA / HORA</th>
+            <th>OPERADOR DE CAIXA</th>
+            <th class="centro">CAIXA</th>
+            <th class="centro">FORMA PAGAMENTO</th>
+            <th class="direita">TOTAL DA VENDA</th>
+          </tr>
+        </thead>
+        <tbody id="tbody-vendas"></tbody>
+      </table>
+    </div>
+  </main>
+
+  <!-- MODAL: ACESSO RESTRITO -->
+  <div id="modal-auth" class="modal-bg ativo">
+    <div class="modal-auth">
+      <h2>🔒 Auditoria de Vendas</h2>
+      <p>Confirme sua credencial de Gerente/Admin:</p>
+      <input id="input-senha-gerente" type="password" placeholder="Senha ou Crachá" autofocus />
+      <div id="erro-auth" class="erro-auth"></div>
+      <button class="btn-verde" onclick="validarAcessoVendas()">Acessar Relatório</button>
+      <button class="btn-cinza" onclick="window.location.href='/'">Voltar ao Menu</button>
+    </div>
+  </div>
+
+  <!-- MODAL: DETALHES DO CUPOM -->
+  <div id="modal-detalhes" class="modal-bg">
+    <div class="modal-detalhes">
+      <h2>🧾 Auditoria de Itens do Cupom</h2>
+      <div class="info-cupom">
+        <div><strong>Cupom:</strong> <span id="det-cupom">--</span></div>
+        <div class="direita"><strong>Data:</strong> <span id="det-data">--</span></div>
+        <div><strong>Operador:</strong> <span id="det-operador">--</span></div>
+        <div class="direita"><strong>Total:</strong> <span id="det-total" class="valor-verde">R$ 0,00</span></div>
+      </div>
+
+      <div class="tabela-itens-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th class="centro">CÓDIGO</th>
+              <th>PRODUTO</th>
+              <th class="centro">QTD.</th>
+              <th class="direita">PREÇO UN.</th>
+              <th class="direita">SUBTOTAL</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-itens-cupom"></tbody>
+        </table>
+      </div>
+
+      <button class="btn-cinza" onclick="fecharDetalhes()">Fechar Detalhes</button>
+    </div>
+  </div>
+
+  <script src="/web/js/vendas.js"></script>
+</body>
+</html>

@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Painel de RH - Gestão de Funcionários</title>
+  <link rel="stylesheet" href="/web/css/rh.css" />
+</head>
+<body>
+  <header>
+    <h1>👥 Painel - Gestão de Funcionários</h1>
+    <button class="btn-voltar" onclick="window.location.href='/'">Voltar ao Menu</button>
+  </header>
+
+  <main class="container">
+    <div class="tabs">
+      <button id="btn-tab-cad" class="tab-btn ativa" onclick="trocarAba('cadastro')">Cadastrar Novo Funcionário</button>
+      <button id="btn-tab-edit" class="tab-btn" onclick="trocarAba('edicao')">Pesquisar / Editar / Excluir</button>
+    </div>
+
+    <!-- ABA 1: CADASTRO -->
+    <section id="aba-cadastro" class="painel ativa">
+      <form id="form-cadastro-rh" class="form-central" onsubmit="cadastrarFuncionario(event)">
+        <div class="campo">
+          <label for="cad-nome">Nome Completo:</label>
+          <input id="cad-nome" type="text" required placeholder="Nome Completo" />
+        </div>
+        <div class="campo">
+          <label for="cad-cpf">CPF:</label>
+          <input id="cad-cpf" type="text" required placeholder="CPF (somente números)" />
+        </div>
+        <div class="campo">
+          <label for="cad-cargo">Cargo:</label>
+          <input id="cad-cargo" type="text" required placeholder="Ex: Operador de Caixa, Gerente" />
+        </div>
+        <div class="campo">
+          <label for="cad-matricula">Matrícula (Automática):</label>
+          <input id="cad-matricula" type="text" disabled placeholder="Gerada ao digitar o cargo" />
+        </div>
+        <div class="campo">
+          <label for="cad-senha">Senha de Acesso:</label>
+          <input id="cad-senha" type="password" required placeholder="Senha de Acesso" />
+        </div>
+        <button type="submit" class="btn-primario">Registrar Funcionário</button>
+      </form>
+    </section>
+
+    <!-- ABA 2: EDIÇÃO / EXCLUSÃO -->
+    <section id="aba-edicao" class="painel">
+      <div class="barra-busca">
+        <input id="busca-matricula" type="text" placeholder="Digite a Matrícula" />
+        <button class="btn-buscar" onclick="pesquisarFuncionario()">Buscar</button>
+      </div>
+
+      <div class="form-central">
+        <div class="campo">
+          <label for="edit-nome">Nome Completo:</label>
+          <input id="edit-nome" type="text" disabled />
+        </div>
+        <div class="campo">
+          <label for="edit-cpf">CPF:</label>
+          <div class="linha-cpf">
+            <input id="edit-cpf" type="text" disabled />
+            <button id="btn-revelar-cpf" class="btn-revelar" disabled onclick="alternarCpf()">Revelar</button>
+          </div>
+        </div>
+        <div class="campo">
+          <label for="edit-cargo">Cargo Atual:</label>
+          <input id="edit-cargo" type="text" disabled />
+        </div>
+
+        <div class="acoes-edicao">
+          <button id="btn-salvar-edicao" class="btn-azul" disabled onclick="salvarEdicao()">Salvar Alterações</button>
+          <button id="btn-resetar-senha" class="btn-roxo" disabled onclick="resetarSenha()">Resetar Senha</button>
+          <button id="btn-excluir" class="btn-vermelho" disabled onclick="excluirFuncionario()">Excluir</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/web/js/rh.js"></script>
+</body>
+</html>

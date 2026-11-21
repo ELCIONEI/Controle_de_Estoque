@@ -1,0 +1,73 @@
+* { box-sizing: border-box; font-family: Arial, sans-serif; margin: 0; padding: 0; }
+body { background: #1e1e24; color: #fff; height: 100vh; display: flex; flex-direction: column; }
+
+header {
+  background: #141418; padding: 14px 24px; display: flex; justify-content: space-between;
+  align-items: center; border-bottom: 1px solid #333;
+}
+header h1 { font-size: 20px; }
+header span { color: #aaa; font-size: 14px; }
+
+.container {
+  flex: 1; display: grid; grid-template-columns: 3fr 1.2fr; gap: 16px;
+  padding: 16px; overflow: hidden;
+}
+@media (max-width: 900px) {
+  .container { grid-template-columns: 1fr; overflow-y: auto; }
+}
+
+.painel {
+  background: #272730; border-radius: 12px; padding: 20px;
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.painel h2 { margin-bottom: 14px; font-size: 20px; text-align: center; }
+
+/* Tabela de Itens */
+.lista-wrapper { flex: 1; overflow-y: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 10px 8px; border-bottom: 1px solid #3a3a46; font-size: 15px; }
+th { text-align: left; color: #bbb; position: sticky; top: 0; background: #272730; }
+td:last-child, th:last-child { text-align: right; }
+
+/* Painel Direito */
+.campo-label { font-size: 14px; color: #ccc; margin-bottom: 6px; text-align: center; }
+input[type="text"], input[type="password"], input[type="number"], select {
+  width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #444;
+  background: #1e1e24; color: #fff; font-size: 16px; text-align: center; margin-bottom: 12px;
+}
+
+.total-box {
+  background: #1a1a20; border-radius: 10px; padding: 18px; text-align: center; margin: 16px 0;
+}
+.total-box small { color: #aaa; font-size: 14px; font-weight: bold; }
+.total-box .valor { font-size: 38px; font-weight: bold; color: #2ecc71; margin-top: 6px; }
+
+button {
+  width: 100%; padding: 14px; border: none; border-radius: 8px; font-size: 15px;
+  font-weight: bold; color: #fff; cursor: pointer; margin-bottom: 10px;
+}
+button:hover { opacity: 0.9; }
+.btn-laranja { background: #e67e22; }
+.btn-verde { background: #27ae60; font-size: 18px; padding: 16px; }
+.btn-vermelho { background: #c0392b; margin-top: auto; margin-bottom: 0; }
+.btn-amarelo { background: #f39c12; color: #111; }
+.btn-cinza { background: #555; }
+
+/* Modais */
+.modal-bg {
+  display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75);
+  align-items: center; justify-content: center; z-index: 100; padding: 16px;
+}
+.modal {
+  background: #272730; padding: 26px; border-radius: 12px; width: 100%;
+  max-width: 420px; text-align: center;
+}
+.modal h3 { margin-bottom: 16px; }
+.divisor { border-top: 1px solid #444; margin: 16px 0; }
+.status-msg { font-size: 14px; min-height: 20px; margin: 8px 0; color: #f39c12; }
+.barra-bg { width: 100%; height: 14px; background: #1a1a20; border-radius: 8px; overflow: hidden; margin: 16px 0; }
+.barra-fill { width: 0%; height: 100%; background: #2ecc71; transition: width 0.25s; }
+.pix-valor { font-size: 22px; color: #2ecc71; font-weight: bold; margin-bottom: 12px; }
+.pix-img { width: 220px; height: 220px; border-radius: 8px; margin-bottom: 12px; }
+.pix-info { font-size: 13px; color: #ccc; margin-bottom: 16px; }
+.tef-status { font-size: 16px; margin-top: 10px; }

@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PDV - Frente de Caixa</title>
+  <link rel="stylesheet" href="/web/css/pdv.css" />
+</head>
+<body>
+  <header>
+    <h1>🛒 Frente de Caixa (PDV)</h1>
+    <span id="info-operador">Operador: --</span>
+  </header>
+
+  <main class="container">
+    <!-- PAINEL ESQUERDO: CARRINHO -->
+    <section class="painel">
+      <h2>Lista de Compras</h2>
+      <div class="lista-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>Nº</th>
+              <th>CÓDIGO</th>
+              <th>PRODUTO</th>
+              <th>PREÇO</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-carrinho"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- PAINEL DIREITO: CONTROLES -->
+    <section class="painel">
+      <div class="campo-label">Código de Barras (Enter para lançar)</div>
+      <input id="input-codigo" type="text" placeholder="Bipar ou digitar código..." autocomplete="off" autofocus />
+
+      <button class="btn-laranja" onclick="abrirModalCancelamento()">Cancelar Item</button>
+
+      <div class="total-box">
+        <small>TOTAL A PAGAR</small>
+        <div class="valor" id="lbl-total">R$ 0,00</div>
+      </div>
+
+      <div class="campo-label">Forma de Pagamento</div>
+      <select id="select-pagamento">
+        <option value="Dinheiro">Dinheiro</option>
+        <option value="PIX">PIX</option>
+        <option value="Cartão de Débito">Cartão de Débito</option>
+        <option value="Cartão de Crédito">Cartão de Crédito</option>
+        <option value="Vale Alimentação">Vale Alimentação</option>
+        <option value="Vale Refeição">Vale Refeição</option>
+      </select>
+
+      <button class="btn-verde" onclick="iniciarPagamento()">Finalizar Venda</button>
+      <button class="btn-vermelho" onclick="fecharCaixa()">Fechar Caixa</button>
+    </section>
+  </main>
+
+  <!-- MODAL: CANCELAR ITEM -->
+  <div class="modal-bg" id="modal-cancelar">
+    <div class="modal">
+      <h3>Cancelar Item</h3>
+      <input id="canc-num" type="number" placeholder="Nº do item (ex: 1)" />
+
+      <div class="divisor"></div>
+      <div class="campo-label">Opção 1: Senha Local do Gerente</div>
+      <input id="canc-senha" type="password" placeholder="Senha do Gerente/Admin" />
+      <button class="btn-vermelho" style="margin-bottom:10px" onclick="cancelarLocal()">Autorizar Localmente</button>
+
+      <div class="divisor"></div>
+      <div class="campo-label">Opção 2: Solicitar à Central</div>
+      <div class="status-msg" id="canc-status"></div>
+      <button class="btn-amarelo" onclick="solicitarCentral()">Enviar Pedido Remoto</button>
+      <button class="btn-cinza" style="margin-top:6px" onclick="fecharModal('modal-cancelar')">Fechar</button>
+    </div>
+  </div>
+
+  <!-- MODAL: PIX -->
+  <div class="modal-bg" id="modal-pix">
+    <div class="modal">
+      <h3>Pagamento via PIX</h3>
+      <div id="pix-valor" class="pix-valor"></div>
+      <img id="pix-img" class="pix-img" src="" alt="QR Code PIX" />
+      <p class="pix-info">Escaneie o código com o aplicativo do banco</p>
+      <button class="btn-verde" onclick="confirmarVenda('PIX')">Confirmar Recebimento</button>
+      <button class="btn-cinza" onclick="fecharModal('modal-pix')">Cancelar</button>
+    </div>
+  </div>
+
+  <!-- MODAL: TEF CARTÃO -->
+  <div class="modal-bg" id="modal-tef">
+    <div class="modal">
+      <h3>Processamento TEF</h3>
+      <p id="tef-status" class="tef-status">Aguardando Cartão...</p>
+      <div class="barra-bg"><div class="barra-fill" id="tef-barra"></div></div>
+    </div>
+  </div>
+
+  <script src="/web/js/pdv.js"></script>
+</body>
+</html>

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gestão de Fornecedores</title>
+  <link rel="stylesheet" href="/web/css/fornecedores.css" />
+</head>
+<body>
+  <header>
+    <h1>🚚 Gestão de Fornecedores</h1>
+    <button class="btn-voltar" onclick="window.location.href='/'">Voltar ao Menu</button>
+  </header>
+
+  <main class="container">
+    <div class="tabs">
+      <button id="btn-tab-cad" class="tab-btn ativa" onclick="trocarAba('cadastro')">Cadastrar Novo Fornecedor</button>
+      <button id="btn-tab-lista" class="tab-btn" onclick="trocarAba('lista')">Lista de Fornecedores (Por Setor)</button>
+    </div>
+
+    <!-- ABA 1: CADASTRO -->
+    <section id="aba-cadastro" class="painel ativa">
+      <form id="form-fornecedor" onsubmit="salvarFornecedor(event)">
+        <div class="grid-form">
+          <div class="campo">
+            <label for="cad-cnpj">CNPJ *</label>
+            <input id="cad-cnpj" type="text" required placeholder="00.000.000/0001-00" />
+          </div>
+          <div class="campo">
+            <label for="cad-telefone">Telefone / WhatsApp</label>
+            <input id="cad-telefone" type="text" placeholder="(00) 00000-0000" />
+          </div>
+
+          <div class="campo">
+            <label for="cad-razao">Razão Social</label>
+            <input id="cad-razao" type="text" placeholder="Razão Social da Empresa" />
+          </div>
+          <div class="campo">
+            <label for="cad-email">E-mail de Contato</label>
+            <input id="cad-email" type="email" placeholder="contato@fornecedor.com.br" />
+          </div>
+
+          <div class="campo">
+            <label for="cad-fantasia">Nome Fantasia *</label>
+            <input id="cad-fantasia" type="text" required placeholder="Nome Fantasia" />
+          </div>
+          <div class="campo">
+            <label for="cad-setor">Setor Principal *</label>
+            <select id="cad-setor" required>
+              <option value="">Selecione o Setor Principal</option>
+              <option>Mercearia</option>
+              <option>Bebidas</option>
+              <option>Frutas e Verduras (Hortifruti)</option>
+              <option>Frios</option>
+              <option>Peixaria</option>
+              <option>Laticínios</option>
+              <option>Açougue</option>
+              <option>Padaria</option>
+              <option>Limpeza</option>
+              <option>Higiene Pessoal</option>
+              <option>Papelaria</option>
+              <option>Produtos Diversos</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="acoes-cadastro">
+          <button type="submit" class="btn-primario">Salvar Fornecedor</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ABA 2: LISTA E FILTROS -->
+    <section id="aba-lista" class="painel">
+      <div class="barra-filtros">
+        <input id="input-busca" type="text" placeholder="Pesquisar Empresa ou CNPJ..." autocomplete="off" />
+        <div class="filtro-setor">
+          <label for="select-filtro-setor">Filtrar por Setor:</label>
+          <select id="select-filtro-setor">
+            <option value="Todos">Todos</option>
+            <option>Mercearia</option>
+            <option>Bebidas</option>
+            <option>Frutas e Verduras (Hortifruti)</option>
+            <option>Frios</option>
+            <option>Peixaria</option>
+            <option>Laticínios</option>
+            <option>Açougue</option>
+            <option>Padaria</option>
+            <option>Limpeza</option>
+            <option>Higiene Pessoal</option>
+            <option>Papelaria</option>
+            <option>Produtos Diversos</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="tabela-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th class="centro">CNPJ</th>
+              <th>NOME FANTASIA</th>
+              <th class="centro">TELEFONE</th>
+              <th>E-MAIL</th>
+              <th class="centro">SETOR ATENDIDO</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-fornecedores"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="/web/js/fornecedores.js"></script>
+</body>
+</html>

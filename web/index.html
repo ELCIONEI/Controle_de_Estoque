@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sistema de Gestão - Supermercado</title>
+  <link rel="stylesheet" href="/web/css/index.css" />
+</head>
+<body>
+  <div id="bg-carrossel"></div>
+
+  <!-- LOGIN -->
+  <section id="tela-login">
+    <div class="card-login">
+      <h1>Acesso ao Sistema</h1>
+      <div class="campo">
+        <label for="matricula">Matrícula:</label>
+        <input id="matricula" type="text" placeholder="Digite sua matrícula" autocomplete="off" />
+      </div>
+      <div class="campo">
+        <label for="senha">Senha:</label>
+        <input id="senha" type="password" placeholder="Digite sua senha" />
+      </div>
+      <button class="btn-entrar" onclick="fazerLogin()">Entrar</button>
+      <div id="erro-login"></div>
+    </div>
+  </section>
+
+  <!-- DASHBOARD -->
+  <section id="tela-dashboard">
+    <div class="dash-header">
+      <h1>Painel de Controle de Acessos</h1>
+      <p id="info-usuario"></p>
+    </div>
+    <div class="grid-botoes" id="grid-botoes"></div>
+    <button class="btn-sair" onclick="fazerLogout()">Sair / Logout</button>
+  </section>
+
+  <!-- MODAL: CENTRAL DE LIBERAÇÕES -->
+  <div class="modal-bg" id="modal-liberacoes">
+    <div class="modal">
+      <h2>📡 Central de Liberações de Caixa</h2>
+      <div class="box-pedido" id="box-pedido">
+        Buscando solicitações...
+      </div>
+      <div class="acoes-modal">
+        <button class="btn-aprovar" id="btn-aprovar" disabled onclick="responderPedido('APROVADO')">Aprovar</button>
+        <button class="btn-negar" id="btn-negar" disabled onclick="responderPedido('NEGADO')">Negar</button>
+      </div>
+      <button class="btn-fechar-modal" onclick="fecharCentralLiberacoes()">Fechar Monitoramento</button>
+    </div>
+  </div>
+
+  <script src="/web/js/index.js"></script>
+</body>
+</html>

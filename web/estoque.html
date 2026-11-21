@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gestão de Estoque</title>
+  <link rel="stylesheet" href="/web/css/estoque.css" />
+</head>
+<body>
+  <header>
+    <h1>📦 Gestão de Estoque</h1>
+    <button class="btn-voltar" onclick="window.location.href='/'">Voltar ao Menu</button>
+  </header>
+
+  <main class="container">
+    <div class="tabs">
+      <button id="btn-tab-cad" class="tab-btn ativa" onclick="trocarAba('cadastro')">Cadastrar Novo Produto</button>
+      <button id="btn-tab-edit" class="tab-btn" onclick="trocarAba('edicao')">Pesquisar / Editar Produto</button>
+    </div>
+
+    <!-- ABA 1: CADASTRO -->
+    <section id="aba-cadastro" class="painel ativa">
+      <form id="form-cadastro" onsubmit="salvarProduto(event)">
+        <div class="grid-form">
+          <div class="campo">
+            <label for="cad-codigo">Código de Barras *</label>
+            <input id="cad-codigo" type="text" required placeholder="Bipar ou digitar código" />
+          </div>
+          <div class="campo">
+            <label for="cad-validade">Validade (DD/MM/AAAA)</label>
+            <input id="cad-validade" type="text" placeholder="Ex: 31/12/2027" />
+          </div>
+
+          <div class="campo">
+            <label for="cad-nome">Nome do Produto *</label>
+            <input id="cad-nome" type="text" required placeholder="Nome do Produto" />
+          </div>
+          <div class="campo">
+            <label for="cad-peso">Peso / Volume</label>
+            <input id="cad-peso" type="text" placeholder="Ex: 1kg, 500ml" />
+          </div>
+
+          <div class="campo">
+            <label for="cad-preco">Preço (R$) *</label>
+            <input id="cad-preco" type="text" required placeholder="Ex: 5.99" />
+          </div>
+          <div class="campo">
+            <label for="cad-fab">Fabricante / Marca</label>
+            <input id="cad-fab" type="text" placeholder="Fabricante" />
+          </div>
+
+          <div class="campo">
+            <label for="cad-qtd">Quantidade Inicial *</label>
+            <input id="cad-qtd" type="number" required min="0" placeholder="Ex: 50" />
+          </div>
+          <div class="campo">
+            <label for="cad-setor">Setor *</label>
+            <select id="cad-setor" required>
+              <option value="">Selecione o Setor</option>
+              <option>Mercearia</option>
+              <option>Bebidas</option>
+              <option>Limpeza</option>
+              <option>Padaria</option>
+              <option>Açougue</option>
+              <option>Hortifruti</option>
+              <option>Laticínios</option>
+            </select>
+          </div>
+
+          <div class="campo">
+            <label for="cad-imagem">Imagem do Produto (Opcional)</label>
+            <input id="cad-imagem" type="file" accept="image/png, image/jpeg" />
+          </div>
+        </div>
+
+        <div class="acoes-cadastro">
+          <button type="submit" class="btn-primario">Cadastrar Produto no Estoque</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ABA 2: EDIÇÃO -->
+    <section id="aba-edicao" class="painel">
+      <div class="barra-busca">
+        <input id="busca-codigo" type="text" placeholder="Bipar Código de Barras e pressionar Enter" />
+        <button class="btn-buscar" onclick="pesquisarProduto()">Buscar</button>
+      </div>
+
+      <div class="grid-edicao">
+        <div class="grid-form">
+          <div class="campo">
+            <label for="edit-nome">Nome do Produto</label>
+            <input id="edit-nome" type="text" disabled />
+          </div>
+          <div class="campo">
+            <label for="edit-preco">Preço (R$)</label>
+            <input id="edit-preco" type="text" disabled />
+          </div>
+          <div class="campo">
+            <label for="edit-qtd">Estoque Atual</label>
+            <input id="edit-qtd" type="number" disabled />
+          </div>
+          <div class="campo">
+            <label for="edit-validade">Validade</label>
+            <input id="edit-validade" type="text" disabled />
+          </div>
+          <div class="campo">
+            <label for="edit-peso">Peso / Vol</label>
+            <input id="edit-peso" type="text" disabled />
+          </div>
+          <div class="campo">
+            <label for="edit-fab">Fabricante</label>
+            <input id="edit-fab" type="text" disabled />
+          </div>
+        </div>
+
+        <div class="coluna-imagem">
+          <div id="preview-imagem" class="preview-box">Sem Imagem</div>
+          <div class="zoom-controles">
+            <button id="btn-zoom-out" disabled onclick="alterarZoom(-30)">➖</button>
+            <button id="btn-zoom-in" disabled onclick="alterarZoom(30)">➕</button>
+          </div>
+          <div id="lbl-setor" class="setor-badge">Setor: --</div>
+        </div>
+      </div>
+
+      <div class="acoes-cadastro">
+        <button id="btn-salvar-edicao" class="btn-primario" disabled onclick="gravarEdicao()">Salvar Alterações</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="/web/js/estoque.js"></script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+﻿fastapi
+uvicorn
+neo4j
+python-dotenv
+cryptography
+qrcode
+pillow
+python-multipart

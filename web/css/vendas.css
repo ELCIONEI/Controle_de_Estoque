@@ -1,0 +1,83 @@
+* { box-sizing: border-box; font-family: Arial, sans-serif; margin: 0; padding: 0; }
+body { background: #1e1e24; color: #fff; min-height: 100vh; display: flex; flex-direction: column; }
+
+header {
+  background: #141418; padding: 16px 24px; display: flex; justify-content: space-between;
+  align-items: center; border-bottom: 1px solid #333; gap: 12px; flex-wrap: wrap;
+}
+header h1 { font-size: 22px; }
+.btn-voltar {
+  padding: 10px 22px; border: none; border-radius: 8px; background: #c0392b;
+  color: #fff; font-size: 14px; font-weight: bold; cursor: pointer;
+}
+.btn-voltar:hover { opacity: 0.9; }
+
+.container {
+  width: 100%; max-width: 1180px; margin: 24px auto; padding: 0 20px;
+  flex: 1; display: flex; flex-direction: column; gap: 18px;
+}
+
+.barra-topo { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.barra-topo input {
+  width: 100%; max-width: 440px; padding: 12px 14px; border-radius: 8px;
+  border: 1px solid #444; background: #272730; color: #fff; font-size: 15px;
+}
+.dica { font-size: 13px; color: #aaa; }
+
+/* Tabela Principal */
+.tabela-wrapper {
+  background: #272730; border-radius: 12px; overflow: auto;
+  max-height: 66vh; border: 1px solid #333;
+}
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 12px 14px; border-bottom: 1px solid #3a3a46; font-size: 14px; }
+th {
+  background: #1f538d; color: #fff; text-align: left; position: sticky; top: 0;
+  font-size: 14px; letter-spacing: 0.4px;
+}
+th.centro, td.centro { text-align: center; }
+th.direita, td.direita { text-align: right; }
+
+tbody tr { cursor: pointer; transition: background 0.15s; }
+tbody tr:hover { background: #32323e; }
+.valor-verde { color: #2ecc71; font-weight: bold; }
+
+/* Modais */
+.modal-bg {
+  display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.8);
+  align-items: center; justify-content: center; z-index: 100; padding: 16px;
+}
+.modal-bg.ativo { display: flex; }
+
+.modal-auth {
+  background: #272730; padding: 28px; border-radius: 14px; width: 100%;
+  max-width: 400px; text-align: center; box-shadow: 0 12px 32px rgba(0,0,0,0.5);
+}
+.modal-auth h2 { font-size: 20px; margin-bottom: 10px; }
+.modal-auth p { font-size: 14px; color: #bbb; margin-bottom: 18px; }
+.modal-auth input {
+  width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #444;
+  background: #1e1e24; color: #fff; font-size: 16px; text-align: center; margin-bottom: 14px;
+}
+.erro-auth { color: #ff6b6b; font-size: 13px; min-height: 18px; margin-bottom: 10px; }
+
+.modal-detalhes {
+  background: #272730; padding: 24px; border-radius: 14px; width: 100%;
+  max-width: 780px; max-height: 88vh; display: flex; flex-direction: column; gap: 16px;
+}
+.info-cupom {
+  background: #1e1e24; padding: 16px; border-radius: 10px;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 14px;
+}
+.info-cupom .direita { text-align: right; }
+.tabela-itens-wrapper { overflow: auto; max-height: 45vh; border: 1px solid #3a3a46; border-radius: 8px; }
+
+.btn-verde {
+  width: 100%; padding: 13px; border: none; border-radius: 8px; background: #27ae60;
+  color: #fff; font-size: 15px; font-weight: bold; cursor: pointer; margin-bottom: 8px;
+}
+.btn-cinza {
+  width: 100%; padding: 11px; border: none; border-radius: 8px; background: #555;
+  color: #fff; font-size: 14px; font-weight: bold; cursor: pointer;
+}
+.btn-verde:hover, .btn-cinza:hover { opacity: 0.9; }
