@@ -1,4 +1,5 @@
 import os
+import uuid
 import io
 import base64
 import qrcode
@@ -24,7 +25,7 @@ app.mount("/imagens_login", StaticFiles(directory="imagens_login"), name="imagen
 app.mount("/imagens_produtos", StaticFiles(directory="imagens_produtos"), name="imagens_produtos")
 
 # Estado em memória para solicitações de cancelamento remoto entre PDV e Central
-solicitacao_cancelamento_atual = None
+solicitacoes_cancelamento = {}
 
 
 # --- MODELOS DE DADOS ---
@@ -51,6 +52,8 @@ class SolicitacaoCancelamentoRequest(BaseModel):
     caixa: str
     item_seq: int
     produto: str
+    matricula_operador: str
+    nome_operador: Optional[str] = ""
 
 class RespostaCancelamentoRequest(BaseModel):
     status: str  # "APROVADO" ou "NEGADO"
@@ -154,36 +157,61 @@ def finalizar_venda(dados: FinalizarVendaRequest):
 # --- ROTAS DE CANCELAMENTO REMOTO ---
 @app.post("/api/cancelamento/solicitar")
 def solicitar_cancelamento(dados: SolicitacaoCancelamentoRequest):
-    global solicitacao_cancelamento_atual
-    solicitacao_cancelamento_atual = {
+    req_id = str(uuid.uuid4())[:8]
+
+    # Se o frontend não enviar o nome, busca automaticamente no Neo4j pela matrícula
+    nome = (dados.nome_operador or "").strip()
+    if not nome and dados.matricula_operador:
+        func = db.buscar_funcionario(dados.matricula_operador.strip())
+        if func:
+            nome = func["nome"]
+
+    pedido = {
+        "id": req_id,
         "caixa": dados.caixa,
         "item_seq": dados.item_seq,
         "produto": dados.produto,
+        "matricula_operador": dados.matricula_operador,
+        "nome_operador": nome or "Não identificado",
         "status": "PENDENTE",
         "autorizado_por": "",
     }
-    return solicitacao_cancelamento_atual
+    solicitacoes_cancelamento[req_id] = pedido
+    return pedido
 
 
-@app.get("/api/cancelamento/status")
-def status_cancelamento():
-    return {"solicitacao": solicitacao_cancelamento_atual}
+@app.get("/api/cancelamento/pendentes")
+def listar_cancelamentos_pendentes():
+    """Usado pela Central de Liberações para listar todos os pedidos em aberto"""
+    pendentes = [
+        p for p in solicitacoes_cancelamento.values()
+        if p["status"] == "PENDENTE"
+    ]
+    return {"solicitacoes": pendentes}
 
 
-@app.post("/api/cancelamento/responder")
-def responder_cancelamento(dados: RespostaCancelamentoRequest):
-    global solicitacao_cancelamento_atual
-    if not solicitacao_cancelamento_atual:
-        raise HTTPException(status_code=404, detail="Nenhuma solicitação pendente.")
-    solicitacao_cancelamento_atual["status"] = dados.status
-    solicitacao_cancelamento_atual["autorizado_por"] = dados.autorizado_por
-    return solicitacao_cancelamento_atual
+@app.get("/api/cancelamento/status/{req_id}")
+def status_cancelamento_por_id(req_id: str):
+    """Usado por cada PDV para acompanhar apenas o seu próprio pedido"""
+    pedido = solicitacoes_cancelamento.get(req_id)
+    if not pedido:
+        raise HTTPException(status_code=404, detail="Solicitação não encontrada.")
+    return {"solicitacao": pedido}
 
 
-@app.delete("/api/cancelamento/limpar")
-def limpar_cancelamento():
-    global solicitacao_cancelamento_atual
-    solicitacao_cancelamento_atual = None
+@app.post("/api/cancelamento/responder/{req_id}")
+def responder_cancelamento(req_id: str, dados: RespostaCancelamentoRequest):
+    pedido = solicitacoes_cancelamento.get(req_id)
+    if not pedido:
+        raise HTTPException(status_code=404, detail="Solicitação não encontrada.")
+    pedido["status"] = dados.status
+    pedido["autorizado_por"] = dados.autorizado_por
+    return pedido
+
+
+@app.delete("/api/cancelamento/limpar/{req_id}")
+def limpar_cancelamento(req_id: str):
+    solicitacoes_cancelamento.pop(req_id, None)
     return {"limpo": True}
 
 # --- ROTAS DE ESTOQUE ---

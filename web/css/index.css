@@ -60,24 +60,43 @@ body { min-height: 100vh; background: #1e1e24; color: #fff; overflow-x: hidden; 
 }
 .modal {
   background: #272730; padding: 28px; border-radius: 14px; width: 100%;
-  max-width: 460px; text-align: center; box-shadow: 0 12px 32px rgba(0,0,0,0.5);
+  max-width: 520px; max-height: 85vh; text-align: center;
+  box-shadow: 0 12px 32px rgba(0,0,0,0.5);
+  display: flex; flex-direction: column;
 }
 .modal h2 { font-size: 22px; margin-bottom: 16px; }
+
 .box-pedido {
-  background: #1a1a20; border-radius: 10px; padding: 20px; margin-bottom: 20px;
-  min-height: 110px; display: flex; flex-direction: column; justify-content: center;
-  font-size: 15px; line-height: 1.6; color: #ccc;
+  background: #1a1a20; border-radius: 10px; padding: 16px; margin-bottom: 16px;
+  min-height: 110px; max-height: 55vh; overflow-y: auto;
+  display: flex; flex-direction: column; justify-content: center; gap: 12px;
+  font-size: 15px; line-height: 1.5; color: #ccc;
 }
-.box-pedido.pendente { border: 2px solid #f39c12; color: #fff; }
-.acoes-modal { display: flex; gap: 12px; margin-bottom: 12px; }
+.box-pedido.pendente {
+  justify-content: flex-start;
+  border: 1px solid #3a3a46;
+  color: #fff;
+}
+
+.item-cancelamento {
+  background: #23232b;
+  border: 1px solid #f39c12;
+  border-radius: 8px;
+  padding: 14px;
+  width: 100%;
+  text-align: left;
+}
+.acoes-modal { display: flex; gap: 10px; margin-top: 10px; }
 .acoes-modal button {
-  flex: 1; padding: 14px; border: none; border-radius: 8px; color: #fff;
-  font-size: 15px; font-weight: bold; cursor: pointer;
+  flex: 1; padding: 10px; border: none; border-radius: 8px; color: #fff;
+  font-size: 14px; font-weight: bold; cursor: pointer;
 }
-.acoes-modal button:disabled { opacity: 0.35; cursor: not-allowed; }
+.acoes-modal button:hover { opacity: 0.9; }
 .btn-aprovar { background: #27ae60; }
 .btn-negar { background: #c0392b; }
+
 .btn-fechar-modal {
   width: 100%; padding: 11px; border: none; border-radius: 8px;
   background: #444; color: #fff; font-size: 14px; font-weight: bold; cursor: pointer;
 }
+.btn-fechar-modal:hover { opacity: 0.9; }

@@ -121,32 +121,50 @@ async function solicitarCentral() {
     return;
   }
 
-  await fetch("/api/cancelamento/solicitar", {
+  // Evita múltiplos intervalos rodando ao mesmo tempo se clicar duas vezes
+  if (pollingInterval) {
+    clearInterval(pollingInterval);
+    pollingInterval = null;
+  }
+
+  const respSolic = await fetch("/api/cancelamento/solicitar", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       caixa: `Caixa Web - Opr: ${usuario.matricula}`,
       item_seq: alvo,
-      produto: item.produto.nome
+      produto: item.produto.nome,
+      matricula_operador: usuario.matricula,
+      nome_operador: usuario.nome
     })
   });
+
+  if (!respSolic.ok) {
+    alert("Erro ao enviar solicitação de cancelamento para a central.");
+    return;
+  }
+
+  const pedidoCriado = await respSolic.json();
+  const reqId = pedidoCriado.id;
 
   const statusEl = document.getElementById("canc-status");
   statusEl.textContent = "Aguardando liberação da central...";
 
   pollingInterval = setInterval(async () => {
-    const resp = await fetch("/api/cancelamento/status");
+    const resp = await fetch(`/api/cancelamento/status/${reqId}`);
+    if (!resp.ok) return;
+
     const data = await resp.json();
     const sol = data.solicitacao;
 
     if (sol && sol.status === "APROVADO") {
       removerItemPorSeq(alvo);
-      await fetch("/api/cancelamento/limpar", { method: "DELETE" });
+      await fetch(`/api/cancelamento/limpar/${reqId}`, { method: "DELETE" });
       fecharModal("modal-cancelar");
       alert(`Cancelamento autorizado por: ${sol.autorizado_por}`);
     } else if (sol && sol.status === "NEGADO") {
       statusEl.textContent = "Solicitação Negada pela Central.";
-      await fetch("/api/cancelamento/limpar", { method: "DELETE" });
+      await fetch(`/api/cancelamento/limpar/${reqId}`, { method: "DELETE" });
       clearInterval(pollingInterval);
       pollingInterval = null;
     }

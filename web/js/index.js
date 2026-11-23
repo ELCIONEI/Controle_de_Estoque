@@ -119,34 +119,40 @@ function fecharCentralLiberacoes() {
 }
 
 async function verificarSolicitacoes() {
-  const resp = await fetch("/api/cancelamento/status");
+  const resp = await fetch("/api/cancelamento/pendentes");
   const data = await resp.json();
-  const pedido = data.solicitacao;
+  const lista = data.solicitacoes || [];
 
   const box = document.getElementById("box-pedido");
+
+  // Oculta os botões antigos globais, caso ainda existam no HTML
   const btnAprovar = document.getElementById("btn-aprovar");
   const btnNegar = document.getElementById("btn-negar");
+  if (btnAprovar) btnAprovar.style.display = "none";
+  if (btnNegar) btnNegar.style.display = "none";
 
-  if (pedido && pedido.status === "PENDENTE") {
+  if (lista.length > 0) {
     box.className = "box-pedido pendente";
-    box.innerHTML = `
-      <strong style="color:#f39c12; margin-bottom:6px;">PEDIDO DE CANCELAMENTO</strong>
-      <span><strong>Terminal:</strong> ${pedido.caixa}</span>
-      <span><strong>Item Nº:</strong> ${String(pedido.item_seq).padStart(3, "0")}</span>
-      <span><strong>Produto:</strong> ${pedido.produto}</span>
-    `;
-    btnAprovar.disabled = false;
-    btnNegar.disabled = false;
+    box.innerHTML = lista.map((pedido) => `
+      <div class="item-cancelamento" style="border: 1px solid #f39c12; border-radius: 8px; padding: 12px; margin-bottom: 10px; width: 100%; text-align: left; box-sizing: border-box;">
+        <strong style="color:#f39c12; display:block; margin-bottom:6px;">PEDIDO DE CANCELAMENTO</strong>
+        <div><strong>Terminal:</strong> ${pedido.caixa}</div>
+        <div><strong>Operador:</strong> ${pedido.nome_operador} (${pedido.matricula_operador})</div>
+        <div><strong>Item Nº:</strong> ${String(pedido.item_seq).padStart(3, "0")} — <strong>Produto:</strong> ${pedido.produto}</div>
+        <div style="display:flex; gap:8px; margin-top:10px;">
+          <button onclick="responderPedido('${pedido.id}', 'APROVADO')" style="flex:1; background:#27ae60; color:#fff; border:none; padding:8px; border-radius:6px; cursor:pointer; font-weight:bold;">Aprovar</button>
+          <button onclick="responderPedido('${pedido.id}', 'NEGADO')" style="flex:1; background:#c0392b; color:#fff; border:none; padding:8px; border-radius:6px; cursor:pointer; font-weight:bold;">Negar</button>
+        </div>
+      </div>
+    `).join("");
   } else {
     box.className = "box-pedido";
     box.textContent = "Nenhuma solicitação pendente no momento.";
-    btnAprovar.disabled = true;
-    btnNegar.disabled = true;
   }
 }
 
-async function responderPedido(decisao) {
-  await fetch("/api/cancelamento/responder", {
+async function responderPedido(reqId, decisao) {
+  await fetch(`/api/cancelamento/responder/${reqId}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -155,15 +161,6 @@ async function responderPedido(decisao) {
     })
   });
   verificarSolicitacoes();
-}
-
-function fazerLogout() {
-  fecharCentralLiberacoes();
-  sessionStorage.removeItem("usuario");
-  usuarioAtual = null;
-  document.getElementById("senha").value = "";
-  document.getElementById("tela-dashboard").style.display = "none";
-  document.getElementById("tela-login").style.display = "flex";
 }
 
 // Restaura sessão se o usuário voltar de outra página
