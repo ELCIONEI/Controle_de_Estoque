@@ -124,8 +124,8 @@ flowchart LR
 
 ### 1. Clonar o repositório e criar o ambiente virtual
 ```powershell
-git clone https://github.com/ELCIONEI/Controle-de-Estoque.git
-cd Controle-de-Estoque
+git clone https://github.com/ELCIONEI/Controle_de_Estoque.git
+cd Controle_de_Estoque
 python -m venv venv
 .\venv\Scripts\Activate.ps1
 pip install -r requirements.txt
