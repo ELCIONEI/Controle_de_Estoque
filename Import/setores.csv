@@ -1,0 +1,13 @@
+SetorID,NomeSetor,Descricao,Corredor,ControlaTemperatura,Ativo
+SET-01,Mercearia,"Alimentos secos, cereais, graos, achocolatados, chas, adocantes e conservas",C01-C03,false,true
+SET-02,Bebidas,"Aguas, refrigerantes, sucos, energeticos e bebidas em geral",C04,true,true
+SET-03,Limpeza,"Detergentes, limpadores multiuso, alcool gel, sabao e desinfetantes",C05,false,true
+SET-04,Higiene Pessoal,"Sabonetes, cremes dentais, shampoos, desodorantes e cuidados pessoais",C06,false,true
+SET-05,Laticinios,"Leites, iogurtes, manteigas, requeijoes e derivados lacteos",C07-Frio,true,true
+SET-06,Frios,"Queijos fatiados, presuntos, peito de peru e embutidos refrigerados",C08-Frio,true,true
+SET-07,Padaria,"Paes frescos, bolos, biscoitos artesanais e confeitaria",C09,false,true
+SET-08,Acougue,"Carnes bovinas, suinas e aves frescas ou congeladas",C10-Frio,true,true
+SET-09,Hortifruti,"Frutas, legumes, verduras e temperos frescos selecionados",C11,true,true
+SET-10,Peixaria,"Pescados frescos, files congelados e frutos do mar",C12-Frio,true,true
+SET-11,Papelaria,"Cadernos, canetas, materiais escolares e de escritorio",C13,false,true
+SET-12,Produtos Diversos,"Utilidades domesticas, pilhas, descartaveis e itens sazonais",C14,false,true

@@ -3,76 +3,168 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Painel de RH - Gestão de Funcionários</title>
+  <title>Painel de RH — Markt-Plus</title>
+  <link rel="icon" type="image/png" href="/web/assets/favicon.png" />
   <link rel="stylesheet" href="/web/css/rh.css" />
 </head>
 <body>
   <header>
-    <h1>👥 Painel - Gestão de Funcionários</h1>
+    <div style="display:flex; align-items:center; gap:12px;">
+      <img src="/web/assets/markt-plus-icon.webp" alt="Markt-Plus" style="width:42px; height:42px; border-radius:10px;" />
+      <div>
+        <h1>Painel de RH — Diretório de Funcionários (Graph-Native)</h1>
+        <p class="subtitulo">Pessoa (:Pessoa + LGPD) · Vínculo (:Funcionario) · Governança (:Cargo L1/L2/L3) · Histórico (Never Delete)</p>
+      </div>
+    </div>
     <button class="btn-voltar" onclick="window.location.href='/'">Voltar ao Menu</button>
   </header>
 
   <main class="container">
     <div class="tabs">
-      <button id="btn-tab-cad" class="tab-btn ativa" onclick="trocarAba('cadastro')">Cadastrar Novo Funcionário</button>
-      <button id="btn-tab-edit" class="tab-btn" onclick="trocarAba('edicao')">Pesquisar / Editar / Excluir</button>
+      <button id="btn-tab-cad" class="tab-btn ativa" onclick="trocarAba('cadastro')">➕ Cadastrar Novo Funcionário</button>
+      <button id="btn-tab-edit" class="tab-btn" onclick="trocarAba('edicao')">🔍 Diretório, Ficha &amp; Histórico de Cargos</button>
     </div>
 
-    <!-- ABA 1: CADASTRO -->
+    <!-- ABA 1: CADASTRO NORMALIZADO -->
     <section id="aba-cadastro" class="painel ativa">
-      <form id="form-cadastro-rh" class="form-central" onsubmit="cadastrarFuncionario(event)">
-        <div class="campo">
-          <label for="cad-nome">Nome Completo:</label>
-          <input id="cad-nome" type="text" required placeholder="Nome Completo" />
+      <form id="form-cadastro-rh" onsubmit="cadastrarFuncionario(event)">
+        <div class="bloco-secao">
+          <div class="bloco-titulo">1. Dados Pessoais <span>(:Pessoa — CPF validado + SHA-256 + Fernet)</span></div>
+          <div class="grid-form">
+            <div class="campo">
+              <label for="cad-nome">Nome Completo *</label>
+              <input id="cad-nome" type="text" required placeholder="Nome Completo" />
+            </div>
+            <div class="campo">
+              <label for="cad-cpf">CPF (somente números ou formatado) *</label>
+              <input id="cad-cpf" type="text" required placeholder="000.000.000-00" />
+            </div>
+          </div>
         </div>
-        <div class="campo">
-          <label for="cad-cpf">CPF:</label>
-          <input id="cad-cpf" type="text" required placeholder="CPF (somente números)" />
+
+        <div class="bloco-secao">
+          <div class="bloco-titulo">2. Vínculo, Cargo &amp; Hierarquia <span>(:Funcionario · :Cargo · :REPORTA_PARA)</span></div>
+          <div class="grid-form grid-3">
+            <div class="campo">
+              <label for="cad-cargo">Cargo (do grafo) *</label>
+              <select id="cad-cargo" required>
+                <option value="">Carregando cargos...</option>
+              </select>
+            </div>
+            <div class="campo">
+              <label for="cad-supervisor">Reporta Para (Supervisor)</label>
+              <select id="cad-supervisor">
+                <option value="">(Opcional) Sem supervisor direto</option>
+              </select>
+            </div>
+            <div class="campo">
+              <label for="cad-matricula">Matrícula (Automática)</label>
+              <input id="cad-matricula" type="text" disabled placeholder="Gerada ao escolher cargo" />
+            </div>
+            <div class="campo">
+              <label for="cad-email">E-mail Corporativo</label>
+              <input id="cad-email" type="email" placeholder="nome@markt-plus.com.br" />
+            </div>
+            <div class="campo">
+              <label for="cad-telefone">Telefone</label>
+              <input id="cad-telefone" type="text" placeholder="(61) 99000-0000" />
+            </div>
+            <div class="campo">
+              <label for="cad-senha">Senha de Acesso *</label>
+              <input id="cad-senha" type="password" required placeholder="Senha inicial" />
+            </div>
+          </div>
+          <div id="info-cargo-cad" class="info-cargo-box">Selecione um cargo para ver o nível de aprovação L1/L2/L3 e permissões RBAC.</div>
         </div>
-        <div class="campo">
-          <label for="cad-cargo">Cargo:</label>
-          <input id="cad-cargo" type="text" required placeholder="Ex: Operador de Caixa, Gerente" />
+
+        <div class="acoes-cadastro">
+          <button type="submit" class="btn-primario">Registrar Funcionário no Grafo</button>
         </div>
-        <div class="campo">
-          <label for="cad-matricula">Matrícula (Automática):</label>
-          <input id="cad-matricula" type="text" disabled placeholder="Gerada ao digitar o cargo" />
-        </div>
-        <div class="campo">
-          <label for="cad-senha">Senha de Acesso:</label>
-          <input id="cad-senha" type="password" required placeholder="Senha de Acesso" />
-        </div>
-        <button type="submit" class="btn-primario">Registrar Funcionário</button>
       </form>
     </section>
 
-    <!-- ABA 2: EDIÇÃO / EXCLUSÃO -->
+    <!-- ABA 2: DIRETÓRIO + FICHA + HISTÓRICO -->
     <section id="aba-edicao" class="painel">
-      <div class="barra-busca">
-        <input id="busca-matricula" type="text" placeholder="Digite a Matrícula" />
-        <button class="btn-buscar" onclick="pesquisarFuncionario()">Buscar</button>
+      <div class="barra-filtros">
+        <input id="busca-matricula" type="text" placeholder="Pesquisar por Nome, Matrícula ou Cargo..." autocomplete="off" />
+        <select id="filtro-cargo">
+          <option value="Todos">Cargo: Todos</option>
+        </select>
+        <select id="filtro-estado-rh">
+          <option value="Ativo">🟢 Ativos (FuncionarioAtivO)</option>
+          <option value="Desligado">⚫ Desligados (FuncionarioDesligadO)</option>
+          <option value="Todos">Todos os Estados</option>
+        </select>
       </div>
 
-      <div class="form-central">
-        <div class="campo">
-          <label for="edit-nome">Nome Completo:</label>
-          <input id="edit-nome" type="text" disabled />
+      <div class="tabela-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>MATRÍCULA</th>
+              <th>FUNCIONÁRIO</th>
+              <th>CARGO</th>
+              <th class="centro">ALÇADA</th>
+              <th>SUPERVISOR</th>
+              <th class="centro">ADMISSÃO</th>
+              <th class="centro">ESTADO</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-funcionarios"></tbody>
+        </table>
+      </div>
+
+      <div id="ficha-funcionario" class="ficha-card oculto">
+        <div class="ficha-header">
+          <div>
+            <span id="fr-id" class="chip-id">EMP---</span>
+            <span id="fr-mat" class="chip-mat">---</span>
+            <span id="fr-estado" class="badge">--</span>
+            <span id="fr-auditoria" class="muted" style="margin-left:8px; font-size:12px;"></span>
+          </div>
+          <button class="btn-outline" onclick="bloquearEdicao()">Fechar Ficha</button>
         </div>
-        <div class="campo">
-          <label for="edit-cpf">CPF:</label>
-          <div class="linha-cpf">
-            <input id="edit-cpf" type="text" disabled />
-            <button id="btn-revelar-cpf" class="btn-revelar" disabled onclick="alternarCpf()">Revelar</button>
+
+        <div class="grid-form grid-3" style="margin-bottom:14px;">
+          <div class="campo">
+            <label for="edit-nome">Nome Completo (:Pessoa)</label>
+            <input id="edit-nome" type="text" />
+          </div>
+          <div class="campo">
+            <label for="edit-cpf">CPF (LGPD Criptografado)</label>
+            <div class="linha-cpf">
+              <input id="edit-cpf" type="text" disabled />
+              <button id="btn-revelar-cpf" type="button" class="btn-revelar" onclick="alternarCpf()">Revelar</button>
+            </div>
+          </div>
+          <div class="campo">
+            <label for="edit-cargo">Cargo Atual (:CARGO_ATIVO)</label>
+            <select id="edit-cargo"></select>
+          </div>
+          <div class="campo">
+            <label for="edit-supervisor">Supervisor (:REPORTA_PARA)</label>
+            <select id="edit-supervisor"></select>
+          </div>
+          <div class="campo">
+            <label for="edit-email">E-mail</label>
+            <input id="edit-email" type="email" />
+          </div>
+          <div class="campo">
+            <label for="edit-telefone">Telefone</label>
+            <input id="edit-telefone" type="text" />
           </div>
         </div>
-        <div class="campo">
-          <label for="edit-cargo">Cargo Atual:</label>
-          <input id="edit-cargo" type="text" disabled />
+
+        <div class="bloco-historico">
+          <h4>📜 Histórico de Cargos (:CARGO_ANTERIOR — Never Delete Nodes)</h4>
+          <ul id="lista-historico-cargos"></ul>
         </div>
 
         <div class="acoes-edicao">
-          <button id="btn-salvar-edicao" class="btn-azul" disabled onclick="salvarEdicao()">Salvar Alterações</button>
-          <button id="btn-resetar-senha" class="btn-roxo" disabled onclick="resetarSenha()">Resetar Senha</button>
-          <button id="btn-excluir" class="btn-vermelho" disabled onclick="excluirFuncionario()">Excluir</button>
+          <button id="btn-salvar-edicao" class="btn-azul" onclick="salvarEdicao()">Salvar Alterações</button>
+          <button id="btn-resetar-senha" class="btn-roxo" onclick="resetarSenha()">Resetar Senha</button>
+          <button id="btn-excluir" class="btn-vermelho" onclick="excluirFuncionario()">⛔ Desligar (Never Delete)</button>
+          <button id="btn-reativar" class="btn-verde oculto" onclick="reativarFuncionario()">♻️ Reativar Funcionário</button>
         </div>
       </div>
     </section>

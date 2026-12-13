@@ -1,0 +1,17 @@
+caixas.csv
+cancelamentos_item.csv
+cargos.csv
+clientes.csv
+fabricantes.csv
+formas_pagamento.csv
+fornecedores.csv
+funcionarios.csv
+itens_pedido_compra.csv
+itens_venda.csv
+lotes_produtos.csv
+pedidos_compra.csv
+produtos.csv
+setores.csv
+transportadoras.csv
+vendas.csv
+files.txt

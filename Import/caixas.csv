@@ -1,0 +1,7 @@
+CaixaID,NomeCaixa,TipoCaixa,Localizacao,Status
+CX-01,Caixa 01,Convencional,Frente de Loja - Corredor A,Ativo
+CX-02,Caixa 02,Convencional,Frente de Loja - Corredor A,Ativo
+CX-03,Caixa 03,Rapido (ate 15 itens),Frente de Loja - Corredor B,Ativo
+CX-04,Caixa 04,Preferencial,Frente de Loja - Corredor B,Ativo
+CX-05,Caixa 05,Autoatendimento,Area Express,Ativo
+CX-06,Caixa 06,Convencional,Frente de Loja - Corredor C,Manutencao

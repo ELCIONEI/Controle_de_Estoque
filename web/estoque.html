@@ -3,133 +3,294 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Gestão de Estoque</title>
-  <link rel="stylesheet" href="/web/css/estoque.css" />
+  <title>Gestão de Estoque — Markt-Plus</title>
+  <link rel="icon" type="image/png" href="/web/assets/favicon.png" />
+  <link rel="stylesheet" href="/web/css/estoque.css?v=4" />
 </head>
 <body>
   <header>
-    <h1>📦 Gestão de Estoque</h1>
+    <div style="display:flex; align-items:center; gap:12px;">
+      <img src="/web/assets/markt-plus-icon.webp" alt="Markt-Plus" style="width:42px; height:42px; border-radius:10px;" />
+      <div>
+        <h1>Gestão de Estoque (Modelo Graph-Native)</h1>
+        <p class="subtitulo">Identidade · Relacionamentos (Setor, Fabricante, Fornecedor) · Isótopos de Estoque · Coleções de Estado</p>
+      </div>
+    </div>
     <button class="btn-voltar" onclick="window.location.href='/'">Voltar ao Menu</button>
   </header>
 
   <main class="container">
     <div class="tabs">
-      <button id="btn-tab-cad" class="tab-btn ativa" onclick="trocarAba('cadastro')">Cadastrar Novo Produto</button>
-      <button id="btn-tab-edit" class="tab-btn" onclick="trocarAba('edicao')">Pesquisar / Editar Produto</button>
+      <button id="btn-tab-cad" class="tab-btn ativa" onclick="trocarAba('cadastro')">➕ Cadastrar Novo Produto</button>
+      <button id="btn-tab-edit" class="tab-btn" onclick="trocarAba('edicao')">🔍 Catálogo, Pesquisa &amp; Ficha Normalizada</button>
     </div>
 
-    <!-- ABA 1: CADASTRO -->
+    <datalist id="lista-fabricantes"></datalist>
+
+    <!-- ABA 1: CADASTRO NORMALIZADO -->
     <section id="aba-cadastro" class="painel ativa">
       <form id="form-cadastro" onsubmit="salvarProduto(event)">
-        <div class="grid-form">
-          <div class="campo">
-            <label for="cad-codigo">Código de Barras *</label>
-            <input id="cad-codigo" type="text" required placeholder="Bipar ou digitar código" />
+        <div class="bloco-secao">
+          <div class="bloco-titulo">1. Identidade do Produto <span>(:Produto)</span></div>
+          <div class="grid-form">
+            <div class="campo">
+              <label for="cad-codigo">Código de Barras (EAN) *</label>
+              <input id="cad-codigo" type="text" required placeholder="Bipar ou digitar código de barras" />
+            </div>
+            <div class="campo">
+              <label for="cad-nome">Nome do Produto *</label>
+              <input id="cad-nome" type="text" required placeholder="Ex: Café Torrado e Moído Pilão" />
+            </div>
+            <div class="campo">
+              <label for="cad-peso">Peso / Volume (QuantityPerUnit)</label>
+              <input id="cad-peso" type="text" placeholder="Ex: 500g, 1L, 12un" />
+            </div>
+            <div class="campo">
+              <label for="cad-imagem">Imagem do Produto (Opcional)</label>
+              <input id="cad-imagem" type="file" accept="image/png, image/jpeg" />
+            </div>
+            <div class="campo">
+              <label for="cad-preco">Preço de Venda (R$) *</label>
+              <input id="cad-preco" type="text" required placeholder="Ex: 19.90" />
+            </div>
+            <div class="campo">
+              <label for="cad-custo">Custo Unitário (R$)</label>
+              <input id="cad-custo" type="text" placeholder="Ex: 13.50 (usado nos POs)" />
+            </div>
           </div>
-          <div class="campo">
-            <label for="cad-validade">Validade (DD/MM/AAAA)</label>
-            <input id="cad-validade" type="text" placeholder="Ex: 31/12/2027" />
-          </div>
+        </div>
 
-          <div class="campo">
-            <label for="cad-nome">Nome do Produto *</label>
-            <input id="cad-nome" type="text" required placeholder="Nome do Produto" />
+        <div class="bloco-secao">
+          <div class="bloco-titulo">2. Relacionamentos Estruturais <span>(:Setor · :Fabricante · :Fornecedor)</span></div>
+          <div class="grid-form grid-3">
+            <div class="campo">
+              <label for="cad-setor">Setor / Categoria *</label>
+              <select id="cad-setor" required>
+                <option value="">Carregando setores...</option>
+              </select>
+            </div>
+            <div class="campo">
+              <label for="cad-fab">Fabricante / Marca</label>
+              <input id="cad-fab" type="text" list="lista-fabricantes" placeholder="Selecione ou digite o fabricante" />
+            </div>
+            <div class="campo">
+              <label for="cad-fornecedor">Fornecedor Principal *</label>
+              <select id="cad-fornecedor" required>
+                <option value="">Selecione o Fornecedor Principal</option>
+              </select>
+            </div>
           </div>
-          <div class="campo">
-            <label for="cad-peso">Peso / Volume</label>
-            <input id="cad-peso" type="text" placeholder="Ex: 1kg, 500ml" />
-          </div>
+        </div>
 
-          <div class="campo">
-            <label for="cad-preco">Preço (R$) *</label>
-            <input id="cad-preco" type="text" required placeholder="Ex: 5.99" />
-          </div>
-          <div class="campo">
-            <label for="cad-fab">Fabricante / Marca</label>
-            <input id="cad-fab" type="text" placeholder="Fabricante" />
-          </div>
-
-          <div class="campo">
-            <label for="cad-qtd">Quantidade Inicial *</label>
-            <input id="cad-qtd" type="number" required min="0" placeholder="Ex: 50" />
-          </div>
-          <div class="campo">
-            <label for="cad-setor">Setor *</label>
-            <select id="cad-setor" required>
-              <option value="">Selecione o Setor</option>
-              <option>Mercearia</option>
-              <option>Bebidas</option>
-              <option>Limpeza</option>
-              <option>Padaria</option>
-              <option>Açougue</option>
-              <option>Hortifruti</option>
-              <option>Laticínios</option>
-            </select>
-          </div>
-
-          <div class="campo">
-            <label for="cad-imagem">Imagem do Produto (Opcional)</label>
-            <input id="cad-imagem" type="file" accept="image/png, image/jpeg" />
+        <div class="bloco-secao">
+          <div class="bloco-titulo">3. Isótopos de Estoque &amp; Lote Inicial <span>(:NivelEstoque · :NivelReposicao · :Lote FEFO)</span></div>
+          <div class="grid-form grid-3">
+            <div class="campo">
+              <label for="cad-qtd">Quantidade Inicial *</label>
+              <input id="cad-qtd" type="number" required min="0" placeholder="Ex: 50" />
+            </div>
+            <div class="campo">
+              <label for="cad-minimo">Estoque Mínimo (Reposição) *</label>
+              <input id="cad-minimo" type="number" required min="0" value="15" />
+            </div>
+            <div class="campo">
+              <label for="cad-lote">Número do Lote</label>
+              <input id="cad-lote" type="text" placeholder="Ex: L2612-A01 (vazio = automático)" />
+            </div>
+            <div class="campo">
+              <label for="cad-fab-data">Data de Fabricação (DD/MM/AAAA)</label>
+              <input id="cad-fab-data" type="text" placeholder="Ex: 01/12/2026 (vazio = hoje)" />
+            </div>
+            <div class="campo">
+              <label for="cad-validade">Validade do Lote (DD/MM/AAAA)</label>
+              <input id="cad-validade" type="text" placeholder="Ex: 31/12/2027" />
+            </div>
           </div>
         </div>
 
         <div class="acoes-cadastro">
-          <button type="submit" class="btn-primario">Cadastrar Produto no Estoque</button>
+          <button type="submit" class="btn-primario">Cadastrar Produto no Grafo</button>
         </div>
       </form>
     </section>
 
-    <!-- ABA 2: EDIÇÃO -->
+    <!-- ABA 2: CATÁLOGO, PESQUISA E FICHA NORMALIZADA -->
     <section id="aba-edicao" class="painel">
-      <div class="barra-busca">
-        <input id="busca-codigo" type="text" placeholder="Bipar Código de Barras e pressionar Enter" />
-        <button class="btn-buscar" onclick="pesquisarProduto()">Buscar</button>
+      <div class="barra-filtros">
+        <input id="busca-codigo" type="text" placeholder="Bipar EAN ou pesquisar por nome, PRD-ID, fabricante ou fornecedor..." autocomplete="off" />
+        <select id="filtro-setor">
+          <option value="Todos">Setor: Todos</option>
+        </select>
+        <select id="filtro-estado">
+          <option value="Todos">Estado: Todos</option>
+          <option value="ProdutoDisponiveL">🟢 Disponível</option>
+          <option value="ProdutoEstoqueBaixO">🟡 Estoque Baixo</option>
+          <option value="ProdutoEsgotadO">🔴 Esgotado</option>
+          <option value="ProdutoDescontinuadO">⚫ Descontinuado</option>
+        </select>
+        <button class="btn-buscar" onclick="carregarCatalogo()">Filtrar</button>
       </div>
 
-      <div class="grid-edicao">
-        <div class="grid-form">
-          <div class="campo">
-            <label for="edit-nome">Nome do Produto</label>
-            <input id="edit-nome" type="text" disabled />
+      <div class="resumo-catalogo">
+        <span id="lbl-contagem">Carregando catálogo...</span>
+        <span class="dica-catalogo">Clique em um produto da tabela ou bipe o código de barras + Enter para abrir a ficha.</span>
+      </div>
+
+      <div class="tabela-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>EAN</th>
+              <th>PRODUTO</th>
+              <th>SETOR</th>
+              <th>FORNECEDOR</th>
+              <th class="centro">PREÇO</th>
+              <th class="centro">ESTOQUE / MÍN / PO</th>
+              <th class="centro">ESTADO NO GRAFO</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-catalogo"></tbody>
+        </table>
+      </div>
+
+      <!-- FICHA NORMALIZADA DO PRODUTO SELECIONADO -->
+      <div id="ficha-produto" class="ficha-card oculto">
+        <div class="ficha-header">
+          <div>
+            <div class="ficha-ids">
+              <span id="ficha-pid" class="chip-id">PRD---</span>
+              <span id="ficha-ean" class="chip-ean">EAN: ---</span>
+              <span id="ficha-estado-badge" class="badge-estado">--</span>
+            </div>
+            <small id="ficha-atualizacao" class="texto-muted">Última atualização do isótopo: --</small>
           </div>
-          <div class="campo">
-            <label for="edit-preco">Preço (R$)</label>
-            <input id="edit-preco" type="text" disabled />
-          </div>
-          <div class="campo">
-            <label for="edit-qtd">Estoque Atual</label>
-            <input id="edit-qtd" type="number" disabled />
-          </div>
-          <div class="campo">
-            <label for="edit-validade">Validade</label>
-            <input id="edit-validade" type="text" disabled />
-          </div>
-          <div class="campo">
-            <label for="edit-peso">Peso / Vol</label>
-            <input id="edit-peso" type="text" disabled />
-          </div>
-          <div class="campo">
-            <label for="edit-fab">Fabricante</label>
-            <input id="edit-fab" type="text" disabled />
+          <div class="ficha-acoes-topo">
+            <button id="btn-toggle-status" class="btn-status" onclick="alternarStatusProduto()">Descontinuar</button>
+            <button class="btn-fechar-ficha" onclick="limparEdicao()">Fechar Ficha</button>
           </div>
         </div>
 
-        <div class="coluna-imagem">
-          <div id="preview-imagem" class="preview-box">Sem Imagem</div>
-          <div class="zoom-controles">
-            <button id="btn-zoom-out" disabled onclick="alterarZoom(-30)">➖</button>
-            <button id="btn-zoom-in" disabled onclick="alterarZoom(30)">➕</button>
-          </div>
-          <div id="lbl-setor" class="setor-badge">Setor: --</div>
-        </div>
-      </div>
+        <div class="grid-edicao">
+          <div class="coluna-campos">
+            <div class="bloco-secao compacto">
+              <div class="bloco-titulo">Identidade &amp; Valores <span>(:Produto)</span></div>
+              <div class="grid-form">
+                <div class="campo">
+                  <label for="edit-nome">Nome do Produto</label>
+                  <input id="edit-nome" type="text" />
+                </div>
+                <div class="campo">
+                  <label for="edit-peso">Peso / Volume</label>
+                  <input id="edit-peso" type="text" />
+                </div>
+                <div class="campo">
+                  <label for="edit-preco">Preço de Venda (R$)</label>
+                  <input id="edit-preco" type="text" />
+                </div>
+                <div class="campo">
+                  <label for="edit-custo">Custo Unitário (R$)</label>
+                  <input id="edit-custo" type="text" />
+                </div>
+              </div>
+            </div>
 
-      <div class="acoes-cadastro">
-        <button id="btn-salvar-edicao" class="btn-primario" disabled onclick="gravarEdicao()">Salvar Alterações</button>
+            <div class="bloco-secao compacto">
+              <div class="bloco-titulo">Relacionamentos <span>(:Setor · :Fabricante · :Fornecedor)</span></div>
+              <div class="grid-form grid-3">
+                <div class="campo">
+                  <label for="edit-setor">Setor</label>
+                  <select id="edit-setor"></select>
+                </div>
+                <div class="campo">
+                  <label for="edit-fab">Fabricante</label>
+                  <input id="edit-fab" type="text" list="lista-fabricantes" />
+                </div>
+                <div class="campo">
+                  <label for="edit-fornecedor">Fornecedor Principal</label>
+                  <select id="edit-fornecedor"></select>
+                </div>
+              </div>
+            </div>
+
+            <div class="bloco-secao compacto">
+              <div class="bloco-titulo">Isótopos de Estoque <span>(:NivelEstoque · :NivelReposicao · :NivelPedido)</span></div>
+              <div class="grid-form grid-3">
+                <div class="campo">
+                  <label for="edit-qtd">Em Estoque (UnitsInStock)</label>
+                  <input id="edit-qtd" type="number" min="0" />
+                </div>
+                <div class="campo">
+                  <label for="edit-minimo">Estoque Mínimo (Threshold)</label>
+                  <input id="edit-minimo" type="number" min="0" />
+                </div>
+                <div class="campo">
+                  <label for="edit-em-pedido">Em Pedido / PO (UnitsOnOrder)</label>
+                  <input id="edit-em-pedido" type="number" disabled />
+                </div>
+              </div>
+            </div>
+
+            <div class="bloco-secao compacto">
+              <div class="bloco-titulo">Lotes Inteligentes &amp; Ciclo de Vida <span>(:Lote · :PromocaoLote — FEFO: primeiro a vencer sai primeiro no PDV)</span></div>
+              <div style="margin-bottom:10px;">
+                <label for="edit-validade" style="font-size:12px; color:#ccc;">Próxima Validade Ativa (DD/MM/AAAA)</label>
+                <input id="edit-validade" type="text" placeholder="DD/MM/AAAA" style="max-width:220px; margin-top:4px; display:block; padding:8px 10px; border-radius:8px; border:1px solid #444; background:#18181f; color:#fff;" />
+              </div>
+              <div id="lista-lotes" class="lotes-cards-wrap">Nenhum lote cadastrado</div>
+              <div class="novo-lote-box">
+                <div class="novo-lote-titulo">➕ Registrar Novo Lote neste Produto (soma automaticamente ao NivelEstoque)</div>
+                <div class="grid-form grid-3">
+                  <div class="campo">
+                    <label for="novo-lote-num">Nº do Lote</label>
+                    <input id="novo-lote-num" type="text" placeholder="Auto se vazio" />
+                  </div>
+                  <div class="campo">
+                    <label for="novo-lote-qtd">Quantidade *</label>
+                    <input id="novo-lote-qtd" type="number" min="1" placeholder="Ex: 24" />
+                  </div>
+                  <div class="campo">
+                    <label for="novo-lote-fab">Fabricação</label>
+                    <input id="novo-lote-fab" type="text" placeholder="DD/MM/AAAA" />
+                  </div>
+                  <div class="campo">
+                    <label for="novo-lote-val">Validade</label>
+                    <input id="novo-lote-val" type="text" placeholder="DD/MM/AAAA" />
+                  </div>
+                  <div class="campo">
+                    <label for="novo-lote-pc">Preço Compra Lote (R$)</label>
+                    <input id="novo-lote-pc" type="text" placeholder="Ex: 12.50" />
+                  </div>
+                  <div class="campo">
+                    <label for="novo-lote-pv">Preço Venda Lote (R$)</label>
+                    <input id="novo-lote-pv" type="text" placeholder="Ex: 19.90" />
+                  </div>
+                </div>
+                <div style="margin-top:10px; display:flex; justify-content:flex-end;">
+                  <button type="button" class="btn-add-lote" onclick="adicionarNovoLote()">➕ Adicionar Lote ao Grafo</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="coluna-imagem">
+            <div id="preview-imagem" class="preview-box">Sem Imagem</div>
+            <div class="zoom-controles">
+              <button id="btn-zoom-out" disabled onclick="alterarZoom(-30)">➖</button>
+              <button id="btn-zoom-in" disabled onclick="alterarZoom(30)">➕</button>
+            </div>
+            <div id="lbl-setor" class="setor-badge">Setor: --</div>
+            <div id="lbl-margem" class="margem-badge">Margem: --</div>
+          </div>
+        </div>
+
+        <div class="acoes-cadastro">
+          <button id="btn-salvar-edicao" class="btn-primario" onclick="gravarEdicao()">Salvar Alterações no Grafo</button>
+        </div>
       </div>
     </section>
   </main>
 
-  <script src="/web/js/estoque.js"></script>
+  <script src="/web/js/estoque.js?v=4"></script>
 </body>
 </html>

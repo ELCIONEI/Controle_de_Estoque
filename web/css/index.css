@@ -14,10 +14,17 @@ body { min-height: 100vh; background: #1e1e24; color: #fff; overflow-x: hidden; 
   min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;
 }
 .card-login {
-  background: rgba(30, 30, 36, 0.92); padding: 40px; border-radius: 16px;
-  width: 100%; max-width: 400px; box-shadow: 0 12px 32px rgba(0,0,0,0.45);
+  background: rgba(24, 24, 30, 0.92); padding: 36px 40px; border-radius: 16px;
+  width: 100%; max-width: 410px; box-shadow: 0 12px 32px rgba(0,0,0,0.55);
+  border: 1px solid rgba(93, 173, 226, 0.22);
 }
-.card-login h1 { text-align: center; margin-bottom: 25px; font-size: 26px; }
+.brand-login { text-align: center; margin-bottom: 22px; }
+.logo-login {
+  width: 92px; height: 92px; border-radius: 20px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45); margin-bottom: 10px;
+}
+.card-login h1 { text-align: center; margin-bottom: 4px; font-size: 26px; }
+.sub-login { font-size: 12px; color: #8f9bb3; }
 .campo { margin-bottom: 16px; }
 .campo label { display: block; font-weight: bold; margin-bottom: 6px; font-size: 14px; }
 .campo input {
@@ -36,8 +43,12 @@ body { min-height: 100vh; background: #1e1e24; color: #fff; overflow-x: hidden; 
   display: none; min-height: 100vh; background: #1e1e24;
   flex-direction: column; align-items: center; padding: 40px 20px;
 }
-.dash-header { text-align: center; margin-bottom: 40px; }
-.dash-header h1 { font-size: 30px; margin-bottom: 8px; }
+.dash-header { text-align: center; margin-bottom: 36px; }
+.logo-dash {
+  width: 72px; height: 72px; border-radius: 16px; margin-bottom: 10px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+}
+.dash-header h1 { font-size: 28px; margin-bottom: 8px; }
 .dash-header p { color: #aaa; font-size: 16px; }
 .grid-botoes {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));

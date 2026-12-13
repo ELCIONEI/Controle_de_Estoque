@@ -1,0 +1,21 @@
+ClienteID,NomeCliente,TipoCliente,Documento,NivelFidelidade,Telefone,Email,Bairro,Cidade,UF,DataCadastro
+CLI-000,Consumidor Final,Balcao,,Padrao,,,Brasilia,Brasilia,DF,2025-10-26
+CLI-001,Ana Paula Costa,PF,23456789173,Ouro,(61) 98001-1037,cliente01@exemplo.com.br,Asa Norte,Brasilia,DF,2025-06-30
+CLI-002,Jose Roberto Alves,PF,34567891228,Prata,(61) 98002-1074,cliente02@exemplo.com.br,Asa Sul,Brasilia,DF,2026-07-28
+CLI-003,Mariana Peixoto,PF,45678912364,Ouro,(61) 98003-1111,cliente03@exemplo.com.br,Sudoeste,Brasilia,DF,2026-04-07
+CLI-004,Pedro Henrique Dias,PF,56789123482,Bronze,(61) 98004-1148,cliente04@exemplo.com.br,Aguas Claras,Brasilia,DF,2026-04-01
+CLI-005,Fernanda Siqueira,PF,67891234582,Prata,(61) 98005-1185,cliente05@exemplo.com.br,Guara,Brasilia,DF,2026-09-26
+CLI-006,Restaurante Sabor do Cerrado Ltda,PJ,80.000.738/0001-98,Ouro,(61) 98006-1222,cliente06@exemplo.com.br,Taguatinga,Brasilia,DF,2026-04-26
+CLI-007,Lanchonete Estrela da Manha ME,PJ,80.000.861/0001-09,Prata,(61) 98007-1259,cliente07@exemplo.com.br,Ceilandia,Brasilia,DF,2026-07-19
+CLI-008,Roberto Carlos Moura,PF,91234567873,Bronze,(61) 98008-1296,cliente08@exemplo.com.br,Lago Sul,Brasilia,DF,2026-09-14
+CLI-009,Claudia Regina Farias,PF,12345678909,Ouro,(61) 98009-1333,cliente09@exemplo.com.br,Noroeste,Brasilia,DF,2026-10-29
+CLI-010,Paulo Sergio Moreira,PF,23456789173,Bronze,(61) 98010-1370,cliente10@exemplo.com.br,Samambaia,Brasilia,DF,2025-05-22
+CLI-011,Lucia Helena Queiroz,PF,34567891228,Prata,(61) 98011-1407,cliente11@exemplo.com.br,Vicente Pires,Brasilia,DF,2025-12-12
+CLI-012,Daniel Augusto Braga,PF,45678912364,Bronze,(61) 98012-1444,cliente12@exemplo.com.br,Sobradinho,Brasilia,DF,2026-02-14
+CLI-013,Padaria Bella Massa Ltda,PJ,80.001.599/0001-17,Ouro,(61) 98013-1481,cliente13@exemplo.com.br,Asa Norte,Brasilia,DF,2026-10-22
+CLI-014,Renato Borges,PF,67891234582,Prata,(61) 98014-1518,cliente14@exemplo.com.br,Cruzeiro,Brasilia,DF,2025-01-19
+CLI-015,Juliana Monteiro,PF,78912345664,Bronze,(61) 98015-1555,cliente15@exemplo.com.br,Octogonal,Brasilia,DF,2026-09-20
+CLI-016,Felipe Nogueira,PF,89123456728,Prata,(61) 98016-1592,cliente16@exemplo.com.br,Aguas Claras,Brasilia,DF,2026-05-09
+CLI-017,Aline Cristina Rocha,PF,91234567873,Ouro,(61) 98017-1629,cliente17@exemplo.com.br,Sudoeste,Brasilia,DF,2025-02-14
+CLI-018,Gustavo Henrique Pires,PF,12345678909,Bronze,(61) 98018-1666,cliente18@exemplo.com.br,Guara II,Brasilia,DF,2026-03-03
+CLI-019,Cafeteria Grao Fino ME,PJ,80.002.337/0001-77,Prata,(61) 98019-1703,cliente19@exemplo.com.br,Asa Sul,Brasilia,DF,2025-07-06

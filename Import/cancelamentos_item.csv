@@ -1,0 +1,9 @@
+CancelamentoID,VendaID,CaixaID,ItemSeq,ProdutoID,OperadorID,GerenteAutorizadorID,TipoAutorizacao,Status,Motivo,DataHora
+CANC-0001,VND-00012,CX-01,2,PRD-002,EMP-014,EMP-005,Remota,Aprovado,Cliente desistiu do item no caixa,2026-11-28T10:14:22-03:00
+CANC-0002,VND-00027,CX-02,1,PRD-016,EMP-015,EMP-005,Local,Aprovado,Leitura duplicada do codigo de barras,2026-12-01T15:42:10-03:00
+CANC-0003,VND-00045,CX-03,1,PRD-003,EMP-016,EMP-006,Remota,Aprovado,Embalagem avariada identificada no caixa,2026-12-03T11:20:05-03:00
+CANC-0004,VND-00063,CX-01,3,PRD-010,EMP-014,EMP-002,Remota,Negado,Item ja conferido e embalado sem divergencia,2026-12-05T18:05:44-03:00
+CANC-0005,VND-00084,CX-04,1,PRD-046,EMP-015,EMP-006,Local,Aprovado,Divergencia de peso na etiqueta,2026-12-07T14:33:19-03:00
+CANC-0006,VND-00112,CX-02,2,PRD-006,EMP-016,EMP-005,Remota,Aprovado,Cliente trocou por outra marca,2026-12-09T16:50:11-03:00
+CANC-0007,VND-00131,CX-01,1,PRD-001,EMP-014,EMP-002,Local,Aprovado,Cancelamento total da compra por limite no cartao,2026-12-10T19:12:08-03:00
+CANC-0008,VND-00148,CX-03,1,PRD-007,EMP-015,,Remota,Pendente,Aguardando liberacao da central,2026-12-11T08:10:00-03:00

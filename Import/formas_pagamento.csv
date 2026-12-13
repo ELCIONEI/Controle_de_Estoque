@@ -1,0 +1,7 @@
+FormaPagamentoID,NomeFormaPagamento,Tipo,TaxaPercentual,PrazoLiquidacaoDias,AceitaTroco
+PG-01,Dinheiro,Especie,0.00,0,true
+PG-02,PIX,Instantaneo,0.25,0,false
+PG-03,Cartao de Debito,TEF,1.20,1,false
+PG-04,Cartao de Credito,TEF,2.85,30,false
+PG-05,Vale Alimentacao,Beneficio,3.50,30,false
+PG-06,Vale Refeicao,Beneficio,3.80,30,false

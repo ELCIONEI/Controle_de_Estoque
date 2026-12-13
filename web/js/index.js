@@ -50,7 +50,7 @@ async function fazerLogin() {
   sessionStorage.setItem("usuario", JSON.stringify(usuario));
 
   if (usuario.destino === "pdv") {
-    window.location.href = "/web/pdv.html";
+    window.location.href = "/web/pdv.html?v=6";
   } else {
     abrirDashboard(usuario);
   }
@@ -85,15 +85,15 @@ function abrirDashboard(usuario) {
         if (m.key === "liberacoes") {
           abrirCentralLiberacoes();
         } else if (m.key === "estoque") {
-          window.location.href = "/web/estoque.html";
+          window.location.href = "/web/estoque.html?v=4";
         } else if (m.key === "rh") {
-          window.location.href = "/web/rh.html";
+          window.location.href = "/web/rh.html?v=4";
         } else if (m.key === "compras") {
-          window.location.href = "/web/compras.html";
+          window.location.href = "/web/compras.html?v=4";
         } else if (m.key === "vendas") {
-          window.location.href = "/web/vendas.html";
+          window.location.href = "/web/vendas.html?v=4";
         } else if (m.key === "fornecedores") {
-          window.location.href = "/web/fornecedores.html";  
+          window.location.href = "/web/fornecedores.html?v=4";
         } else {
           alert(`Módulo '${m.texto}' será conectado no próximo passo!`);
         }
@@ -161,6 +161,11 @@ async function responderPedido(reqId, decisao) {
     })
   });
   verificarSolicitacoes();
+}
+
+function fazerLogout() {
+  sessionStorage.removeItem("usuario");
+  window.location.reload();
 }
 
 // Restaura sessão se o usuário voltar de outra página

@@ -3,36 +3,115 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Histórico de Vendas</title>
+  <title>Auditoria de Vendas &amp; Cancelamentos — Markt-Plus</title>
+  <link rel="icon" type="image/png" href="/web/assets/favicon.png" />
   <link rel="stylesheet" href="/web/css/vendas.css" />
 </head>
 <body>
   <header>
-    <h1>📊 Histórico de Vendas</h1>
+    <div style="display:flex; align-items:center; gap:12px;">
+      <img src="/web/assets/markt-plus-icon.webp" alt="Markt-Plus" style="width:42px; height:42px; border-radius:10px;" />
+      <div>
+        <h1>Auditoria de Vendas &amp; Cancelamentos (Graph-Native)</h1>
+        <p class="subtitulo">VendaS (Concluída / Cancelada) · Caixa · FormaPagamento · Cliente · CancelamentoS</p>
+      </div>
+    </div>
     <button class="btn-voltar" onclick="window.location.href='/'">Voltar ao Menu</button>
   </header>
 
   <main id="conteudo-vendas" class="container" style="display: none;">
-    <div class="barra-topo">
-      <input id="input-busca" type="text" placeholder="Pesquisar por Cupom ou Operador..." autocomplete="off" />
-      <span class="dica">Dica: Clique em uma venda para auditar os itens do cupom.</span>
+    <!-- KPIs DO GRAFO -->
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <small>VENDAS CONCLUÍDAS</small>
+        <div id="kpi-concluidas" class="kpi-valor">--</div>
+      </div>
+      <div class="kpi-card">
+        <small>FATURAMENTO</small>
+        <div id="kpi-faturamento" class="kpi-valor verde">--</div>
+      </div>
+      <div class="kpi-card">
+        <small>TICKET MÉDIO</small>
+        <div id="kpi-ticket" class="kpi-valor azul">--</div>
+      </div>
+      <div class="kpi-card">
+        <small>VENDAS CANCELADAS</small>
+        <div id="kpi-canceladas" class="kpi-valor vermelho">--</div>
+      </div>
+      <div class="kpi-card">
+        <small>CANCELAMENTOS DE ITEM</small>
+        <div id="kpi-canc-item" class="kpi-valor amarelo">--</div>
+      </div>
     </div>
 
-    <div class="tabela-wrapper">
-      <table>
-        <thead>
-          <tr>
-            <th class="centro">CUPOM FISCAL</th>
-            <th class="centro">DATA / HORA</th>
-            <th>OPERADOR DE CAIXA</th>
-            <th class="centro">CAIXA</th>
-            <th class="centro">FORMA PAGAMENTO</th>
-            <th class="direita">TOTAL DA VENDA</th>
-          </tr>
-        </thead>
-        <tbody id="tbody-vendas"></tbody>
-      </table>
+    <div class="tabs">
+      <button id="btn-tab-vendas" class="tab-btn ativa" onclick="trocarAba('vendas')">🧾 Histórico de Vendas (:VendaS)</button>
+      <button id="btn-tab-cancs" class="tab-btn" onclick="trocarAba('cancelamentos')">🛡️ Auditoria de Cancelamentos de Item (:CancelamentoS)</button>
     </div>
+
+    <!-- ABA 1: VENDAS -->
+    <section id="aba-vendas" class="painel ativa">
+      <div class="barra-filtros">
+        <input id="input-busca" type="text" placeholder="Pesquisar por Cupom, Operador ou Cliente..." autocomplete="off" />
+        <select id="filtro-caixa"><option value="Todos">Caixa: Todos</option></select>
+        <select id="filtro-pagamento"><option value="Todos">Pagamento: Todos</option></select>
+        <select id="filtro-estado-venda">
+          <option value="Todos">Estado: Todos</option>
+          <option value="VendaConcluidA">🟢 Concluídas</option>
+          <option value="VendaCanceladA">🔴 Canceladas</option>
+        </select>
+      </div>
+
+      <div class="tabela-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th class="centro">CUPOM</th>
+              <th class="centro">DATA / HORA</th>
+              <th>OPERADOR</th>
+              <th>CLIENTE</th>
+              <th class="centro">CAIXA</th>
+              <th class="centro">PAGAMENTO</th>
+              <th class="centro">ESTADO</th>
+              <th class="direita">TOTAL</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-vendas"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ABA 2: AUDITORIA DE CANCELAMENTOS -->
+    <section id="aba-cancelamentos" class="painel">
+      <div class="barra-filtros-canc">
+        <select id="filtro-estado-canc">
+          <option value="Todos">Estado Cancelamento: Todos</option>
+          <option value="CancelamentoPendentE">🟡 Pendentes</option>
+          <option value="CancelamentoAprovadO">🟢 Aprovados</option>
+          <option value="CancelamentoNegadO">🔴 Negados</option>
+        </select>
+        <button class="btn-azul" onclick="carregarAuditoriaCancelamentos()">Atualizar</button>
+      </div>
+
+      <div class="tabela-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th class="centro">DATA / HORA</th>
+              <th class="centro">CUPOM / CAIXA</th>
+              <th>PRODUTO</th>
+              <th>OPERADOR</th>
+              <th>DECIDIDO POR</th>
+              <th class="centro">TIPO</th>
+              <th>MOTIVO</th>
+              <th class="centro">ESTADO</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-cancelamentos"></tbody>
+        </table>
+      </div>
+    </section>
   </main>
 
   <!-- MODAL: ACESSO RESTRITO -->
@@ -52,9 +131,11 @@
     <div class="modal-detalhes">
       <h2>🧾 Auditoria de Itens do Cupom</h2>
       <div class="info-cupom">
-        <div><strong>Cupom:</strong> <span id="det-cupom">--</span></div>
+        <div><strong>Cupom:</strong> <span id="det-cupom">--</span> <span id="det-estado" class="badge"></span></div>
         <div class="direita"><strong>Data:</strong> <span id="det-data">--</span></div>
         <div><strong>Operador:</strong> <span id="det-operador">--</span></div>
+        <div class="direita"><strong>Cliente:</strong> <span id="det-cliente">--</span></div>
+        <div><strong>Caixa / Pagamento:</strong> <span id="det-caixa-pg">--</span></div>
         <div class="direita"><strong>Total:</strong> <span id="det-total" class="valor-verde">R$ 0,00</span></div>
       </div>
 
@@ -73,7 +154,10 @@
         </table>
       </div>
 
-      <button class="btn-cinza" onclick="fecharDetalhes()">Fechar Detalhes</button>
+      <div class="acoes-modal">
+        <button id="btn-cancelar-venda" class="btn-vermelho" onclick="cancelarVendaAtual()">⛔ Cancelar Venda (Never Delete)</button>
+        <button class="btn-cinza" onclick="fecharDetalhes()">Fechar Detalhes</button>
+      </div>
     </div>
   </div>
 

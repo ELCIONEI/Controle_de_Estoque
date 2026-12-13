@@ -3,101 +3,288 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PDV - Frente de Caixa</title>
-  <link rel="stylesheet" href="/web/css/pdv.css" />
+  <title>PDV - Frente de Caixa — Markt-Plus</title>
+  <link rel="icon" type="image/png" href="/web/assets/favicon.png" />
+  <link rel="stylesheet" href="/web/css/pdv.css?v=6" />
 </head>
 <body>
-  <header>
-    <h1>🛒 Frente de Caixa (PDV)</h1>
-    <span id="info-operador">Operador: --</span>
+  <!-- CABEÇALHO DO CAIXA -->
+  <header class="pdv-header">
+    <div class="header-esq">
+      <img src="/web/assets/markt-plus-icon.webp" alt="Markt-Plus" class="logo-pdv" />
+      <div>
+        <div class="titulo-linha">
+          <h1>Frente de Caixa — Markt-Plus</h1>
+          <span id="badge-status-caixa" class="status-pill livre">● CAIXA LIVRE</span>
+        </div>
+        <div class="sub-linha" id="info-operador">Operador: --</div>
+      </div>
+    </div>
+
+    <div class="header-dir">
+      <div class="chip-controle">
+        <label for="select-caixa">Caixa:</label>
+        <select id="select-caixa" title="Selecionar terminal de caixa">
+          <option value="Caixa 01">Caixa 01</option>
+        </select>
+      </div>
+      <button class="chip-cliente" onclick="abrirModalCliente()" title="Identificar Cliente Fidelidade (F8)">
+        👤 <span id="lbl-cliente-topo">Consumidor Final</span>
+      </button>
+      <div class="relogio-box" id="relogio-pdv">--:--:--</div>
+      <button class="btn-sair-topo" onclick="fecharCaixa()">Fechar Caixa</button>
+    </div>
   </header>
 
-  <main class="container">
-    <!-- PAINEL ESQUERDO: CARRINHO -->
-    <section class="painel">
-      <h2>Lista de Compras</h2>
-      <div class="lista-wrapper">
-        <table>
-          <thead>
-            <tr>
-              <th>Nº</th>
-              <th>CÓDIGO</th>
-              <th>PRODUTO</th>
-              <th>PREÇO</th>
-            </tr>
-          </thead>
-          <tbody id="tbody-carrinho"></tbody>
-        </table>
+  <!-- ÁREA PRINCIPAL -->
+  <main class="pdv-main">
+    <!-- COLUNA ESQUERDA: HERO ÚLTIMO ITEM + BOBINA DE COMPRA -->
+    <section class="col-esquerda">
+      <!-- HERO CARD DO ÚLTIMO ITEM BIPADO -->
+      <div id="hero-item" class="hero-card hero-vazio">
+        <div class="hero-boas-vindas">
+          <img src="/web/assets/markt-plus-icon.webp" alt="Markt-Plus" class="hero-logo-idle" />
+          <div>
+            <h2>Caixa Livre — Pronto para atender</h2>
+            <p>Bipe o código de barras, digite <code>5*EAN</code> para multiplicar ou pressione <code>F2</code> para buscar por nome.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- BOBINA / CUPOM DE ITENS -->
+      <div class="bobina-card">
+        <div class="bobina-head">
+          <div class="bobina-titulo">🧾 Itens do Cupom</div>
+          <div class="bobina-resumo">
+            <span id="lbl-qtd-itens" class="pill-info">0 itens · 0 un.</span>
+            <span id="lbl-economia" class="pill-economia oculto">🏷️ Economia: R$ 0,00</span>
+          </div>
+        </div>
+        <div class="lista-wrapper">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:54px;">ITEM</th>
+                <th>PRODUTO / LOTE</th>
+                <th class="centro" style="width:62px;">QTD</th>
+                <th class="dir" style="width:105px;">UNIT.</th>
+                <th class="dir" style="width:115px;">SUBTOTAL</th>
+                <th class="centro" style="width:42px;"></th>
+              </tr>
+            </thead>
+            <tbody id="tbody-carrinho"></tbody>
+          </table>
+        </div>
       </div>
     </section>
 
-    <!-- PAINEL DIREITO: CONTROLES -->
-    <section class="painel">
-      <div class="campo-label">Código de Barras (Enter para lançar)</div>
-      <input id="input-codigo" type="text" placeholder="Bipar ou digitar código..." autocomplete="off" autofocus />
-
-      <button class="btn-laranja" onclick="abrirModalCancelamento()">Cancelar Item</button>
-
-      <div class="total-box">
-        <small>TOTAL A PAGAR</small>
-        <div class="valor" id="lbl-total">R$ 0,00</div>
+    <!-- COLUNA DIREITA: LEITOR, TOTAL E PAGAMENTO -->
+    <aside class="col-direita">
+      <!-- ENTRADA DE CÓDIGO DE BARRAS -->
+      <div class="card-console">
+        <div class="console-label">
+          <span>Código de Barras ou <code>Qtd*EAN</code></span>
+          <small id="lbl-limite-qtd">Limite s/ gerente: 10 un.</small>
+        </div>
+        <div class="scanner-row">
+          <input id="input-codigo" type="text" placeholder="Ex: 7891000358764 ou 3*789..." autocomplete="off" autofocus />
+          <button class="btn-buscar-f2" onclick="abrirModalBuscar()" title="Buscar produto por nome (F2)">🔍 F2</button>
+        </div>
+        <div id="msg-leitura" class="msg-leitura"></div>
       </div>
 
-      <div class="campo-label">Forma de Pagamento</div>
-      <select id="select-pagamento">
-        <option value="Dinheiro">Dinheiro</option>
-        <option value="PIX">PIX</option>
-        <option value="Cartão de Débito">Cartão de Débito</option>
-        <option value="Cartão de Crédito">Cartão de Crédito</option>
-        <option value="Vale Alimentação">Vale Alimentação</option>
-        <option value="Vale Refeição">Vale Refeição</option>
-      </select>
+      <!-- DISPLAY GIGANTE DO TOTAL -->
+      <div class="total-panel">
+        <div class="total-topo">
+          <span>TOTAL A PAGAR</span>
+          <span id="lbl-bruto-desconto" class="bruto-desconto"></span>
+        </div>
+        <div class="total-valor" id="lbl-total">R$ 0,00</div>
+      </div>
 
-      <button class="btn-verde" onclick="iniciarPagamento()">Finalizar Venda</button>
-      <button class="btn-vermelho" onclick="fecharCaixa()">Fechar Caixa</button>
-    </section>
+      <!-- FORMAS DE PAGAMENTO (BOTÕES VISUAIS) -->
+      <div class="card-console">
+        <div class="console-label">
+          <span>Forma de Pagamento</span>
+          <small id="lbl-pag-selecionada" style="color:#5dade2;">Dinheiro</small>
+        </div>
+        <div class="grid-pagamentos" id="grid-pagamentos">
+          <button type="button" class="pg-btn ativo" data-forma="Dinheiro" onclick="selecionarPagamento('Dinheiro')">
+            <span class="pg-ico">💵</span><span>Dinheiro</span>
+          </button>
+          <button type="button" class="pg-btn" data-forma="PIX" onclick="selecionarPagamento('PIX')">
+            <span class="pg-ico">📱</span><span>PIX</span>
+          </button>
+          <button type="button" class="pg-btn" data-forma="Cartão de Débito" onclick="selecionarPagamento('Cartão de Débito')">
+            <span class="pg-ico">💳</span><span>Débito</span>
+          </button>
+          <button type="button" class="pg-btn" data-forma="Cartão de Crédito" onclick="selecionarPagamento('Cartão de Crédito')">
+            <span class="pg-ico">💳</span><span>Crédito</span>
+          </button>
+          <button type="button" class="pg-btn" data-forma="Vale Alimentação" onclick="selecionarPagamento('Vale Alimentação')">
+            <span class="pg-ico">🥗</span><span>Vale Alim.</span>
+          </button>
+          <button type="button" class="pg-btn" data-forma="Vale Refeição" onclick="selecionarPagamento('Vale Refeição')">
+            <span class="pg-ico">🍽️</span><span>Vale Ref.</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- BOTÕES DE AÇÃO -->
+      <div class="acoes-console">
+        <button class="btn-finalizar" onclick="iniciarPagamento()">✅ FINALIZAR VENDA (F9)</button>
+        <div class="acoes-sec">
+          <button class="btn-cancelar-item" onclick="abrirModalCancelamento()">❌ Cancelar Item (F4)</button>
+          <button class="btn-cliente-f8" onclick="abrirModalCliente()">👤 Cliente / CPF (F8)</button>
+        </div>
+      </div>
+    </aside>
   </main>
+
+  <!-- BARRA DE ATALHOS NO RODAPÉ -->
+  <footer class="atalhos-bar">
+    <button type="button" onclick="abrirModalBuscar()"><kbd>F2</kbd> Buscar Produto</button>
+    <button type="button" onclick="abrirModalCancelamento()"><kbd>F4</kbd> Cancelar Item</button>
+    <button type="button" onclick="abrirModalCliente()"><kbd>F8</kbd> Cliente / CPF</button>
+    <button type="button" onclick="iniciarPagamento()"><kbd>F9</kbd> Finalizar Venda</button>
+    <span class="atalho-dica"><kbd>5*EAN</kbd> Multiplicador</span>
+    <span class="atalho-dica"><kbd>ESC</kbd> Fechar Modal</span>
+  </footer>
+
+  <!-- MODAL: F2 BUSCAR PRODUTO -->
+  <div class="modal-bg" id="modal-buscar">
+    <div class="modal modal-lg">
+      <div class="modal-top">
+        <h3>🔍 Buscar Produto no Catálogo (F2)</h3>
+        <button class="btn-x" onclick="fecharModal('modal-buscar')">✕</button>
+      </div>
+      <div class="busca-barra-modal">
+        <input id="input-busca-pdv" type="text" placeholder="Digite nome, setor ou código de barras..." autocomplete="off" />
+        <div class="qtd-modal-wrap">
+          <label for="input-qtd-busca">Qtd:</label>
+          <input id="input-qtd-busca" type="number" min="1" value="1" />
+        </div>
+      </div>
+      <div id="lista-busca-pdv" class="lista-busca-pdv"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: F8 CLIENTE / FIDELIDADE -->
+  <div class="modal-bg" id="modal-cliente">
+    <div class="modal modal-md">
+      <div class="modal-top">
+        <h3>👤 Identificar Cliente / Fidelidade (F8)</h3>
+        <button class="btn-x" onclick="fecharModal('modal-cliente')">✕</button>
+      </div>
+      <input id="input-busca-cliente" type="text" placeholder="Pesquisar por nome ou CPF..." autocomplete="off" />
+      <div id="lista-clientes-pdv" class="lista-clientes-pdv"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: DINHEIRO & TROCO -->
+  <div class="modal-bg" id="modal-dinheiro">
+    <div class="modal modal-sm">
+      <div class="modal-top">
+        <h3>💵 Pagamento em Dinheiro</h3>
+        <button class="btn-x" onclick="fecharModal('modal-dinheiro')">✕</button>
+      </div>
+      <div class="din-resumo">
+        <span>Total da compra:</span>
+        <strong id="din-total">R$ 0,00</strong>
+      </div>
+      <label class="lbl-esq" for="input-valor-recebido">Valor Recebido (R$):</label>
+      <input id="input-valor-recebido" type="text" class="input-dinheiro" placeholder="0,00" autocomplete="off" />
+      <div class="cedulas-row">
+        <button type="button" onclick="definirValorRecebido('exato')">Exato</button>
+        <button type="button" onclick="definirValorRecebido(20)">R$ 20</button>
+        <button type="button" onclick="definirValorRecebido(50)">R$ 50</button>
+        <button type="button" onclick="definirValorRecebido(100)">R$ 100</button>
+        <button type="button" onclick="definirValorRecebido(200)">R$ 200</button>
+      </div>
+      <div id="box-troco" class="box-troco">
+        <small>TROCO</small>
+        <div id="lbl-troco" class="troco-valor">R$ 0,00</div>
+      </div>
+      <button id="btn-confirmar-dinheiro" class="btn-verde" onclick="confirmarVendaDinheiro()">Confirmar &amp; Emitir Cupom</button>
+      <button class="btn-cinza" onclick="fecharModal('modal-dinheiro')">Cancelar</button>
+    </div>
+  </div>
 
   <!-- MODAL: CANCELAR ITEM -->
   <div class="modal-bg" id="modal-cancelar">
-    <div class="modal">
-      <h3>Cancelar Item</h3>
-      <input id="canc-num" type="number" placeholder="Nº do item (ex: 1)" />
-
+    <div class="modal modal-sm">
+      <div class="modal-top">
+        <h3>❌ Cancelar Item (F4)</h3>
+        <button class="btn-x" onclick="fecharModal('modal-cancelar')">✕</button>
+      </div>
+      <input id="canc-num" type="number" min="1" placeholder="Nº do item no cupom (ex: 1)" />
       <div class="divisor"></div>
-      <div class="campo-label">Opção 1: Senha Local do Gerente</div>
-      <input id="canc-senha" type="password" placeholder="Senha do Gerente/Admin" />
-      <button class="btn-vermelho" style="margin-bottom:10px" onclick="cancelarLocal()">Autorizar Localmente</button>
-
+      <div class="lbl-esq">Opção 1: Cartão Magnético ou Senha Local do Gerente</div>
+      <input id="canc-cartao" type="text" placeholder="💳 Passar Cartão / Crachá (ex: SUP-001)" autocomplete="off" />
+      <input id="canc-senha" type="password" placeholder="🔑 Ou Senha do Gerente/Supervisor" />
+      <button class="btn-vermelho" style="margin-bottom:8px;" onclick="cancelarLocal()">Autorizar Localmente</button>
       <div class="divisor"></div>
-      <div class="campo-label">Opção 2: Solicitar à Central</div>
+      <div class="lbl-esq">Opção 2: Solicitar à Central de Liberações (destaca a linha)</div>
       <div class="status-msg" id="canc-status"></div>
-      <button class="btn-amarelo" onclick="solicitarCentral()">Enviar Pedido Remoto</button>
-      <button class="btn-cinza" style="margin-top:6px" onclick="fecharModal('modal-cancelar')">Fechar</button>
+      <button class="btn-amarelo" onclick="solicitarCentral()">📡 Enviar Pedido Remoto</button>
+      <button class="btn-cinza" style="margin-top:6px;" onclick="fecharModal('modal-cancelar')">Fechar</button>
+    </div>
+  </div>
+
+  <!-- MODAL: AUTORIZAÇÃO DO GERENTE (FECHAR CAIXA / QUANTIDADE ELEVADA) -->
+  <div class="modal-bg" id="modal-gerente">
+    <div class="modal modal-sm">
+      <div class="modal-top">
+        <h3 id="ger-titulo">🔒 Autorização do Gerente</h3>
+        <button class="btn-x" onclick="fecharModalGerente()">✕</button>
+      </div>
+      <div id="ger-descricao" class="ger-descricao"></div>
+      <label class="lbl-esq" for="ger-cartao">💳 Cartão Magnético / Crachá do Gerente ou Supervisor:</label>
+      <input id="ger-cartao" type="text" placeholder="Passe o cartão ou digite matrícula (ex: SUP-001)" autocomplete="off" />
+      <div class="ou-separador">OU</div>
+      <label class="lbl-esq" for="ger-senha">🔑 Senha do Gerente / Supervisor:</label>
+      <input id="ger-senha" type="password" placeholder="Digite a senha do gerente..." />
+      <div id="ger-erro" class="status-msg" style="color:#e74c3c;"></div>
+      <button class="btn-verde" onclick="confirmarAutorizacaoGerente()">✅ Validar &amp; Autorizar</button>
+      <button class="btn-cinza" onclick="fecharModalGerente()">Cancelar</button>
     </div>
   </div>
 
   <!-- MODAL: PIX -->
   <div class="modal-bg" id="modal-pix">
-    <div class="modal">
-      <h3>Pagamento via PIX</h3>
+    <div class="modal modal-sm">
+      <div class="modal-top">
+        <h3>📱 Pagamento via PIX</h3>
+        <button class="btn-x" onclick="fecharModal('modal-pix')">✕</button>
+      </div>
       <div id="pix-valor" class="pix-valor"></div>
       <img id="pix-img" class="pix-img" src="" alt="QR Code PIX" />
-      <p class="pix-info">Escaneie o código com o aplicativo do banco</p>
+      <p class="pix-info">Escaneie o QR Code no aplicativo do banco</p>
       <button class="btn-verde" onclick="confirmarVenda('PIX')">Confirmar Recebimento</button>
       <button class="btn-cinza" onclick="fecharModal('modal-pix')">Cancelar</button>
     </div>
   </div>
 
-  <!-- MODAL: TEF CARTÃO -->
+  <!-- MODAL: TEF CARTÃO / VALE -->
   <div class="modal-bg" id="modal-tef">
-    <div class="modal">
-      <h3>Processamento TEF</h3>
+    <div class="modal modal-sm">
+      <h3>💳 Processamento TEF</h3>
       <p id="tef-status" class="tef-status">Aguardando Cartão...</p>
       <div class="barra-bg"><div class="barra-fill" id="tef-barra"></div></div>
     </div>
   </div>
 
-  <script src="/web/js/pdv.js"></script>
+  <!-- MODAL: CUPOM NÃO-FISCAL PÓS-VENDA -->
+  <div class="modal-bg" id="modal-cupom">
+    <div class="modal modal-sm">
+      <div id="cupom-visual" class="cupom-papel"></div>
+      <div class="cupom-acoes">
+        <button class="btn-cinza" onclick="window.print()">🖨️ Imprimir</button>
+        <button class="btn-verde" onclick="novaVendaAposCupom()">✅ Nova Venda</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/web/js/pdv.js?v=6"></script>
 </body>
 </html>

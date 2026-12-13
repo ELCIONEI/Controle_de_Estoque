@@ -1,0 +1,5 @@
+TransportadoraID,RazaoSocial,NomeFantasia,CNPJ,Telefone,Email
+TRP-01,TransCerrado Logistica Ltda,TransCerrado,71.001.100/0001-80,(61) 3340-7100,frete@transcerrado.com.br
+TRP-02,FrioExpresso Transportes Refrigerados S/A,FrioExpresso,72.002.200/0001-94,(61) 3340-7200,operacoes@frioexpresso.com.br
+TRP-03,Rapido Planalto Cargas Ltda,Rapido Planalto,73.003.300/0001-06,(62) 3210-7300,logistica@rapidoplanalto.com.br
+TRP-04,Entrega Propria Fornecedor,Frota Propria Fornecedor,74.004.400/0001-01,(61) 3340-7400,recebimento@markt-plus.com.br

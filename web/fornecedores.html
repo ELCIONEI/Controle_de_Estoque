@@ -3,110 +3,163 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Gestão de Fornecedores</title>
+  <title>Gestão de Fornecedores — Markt-Plus</title>
+  <link rel="icon" type="image/png" href="/web/assets/favicon.png" />
   <link rel="stylesheet" href="/web/css/fornecedores.css" />
 </head>
 <body>
   <header>
-    <h1>🚚 Gestão de Fornecedores</h1>
+    <div style="display:flex; align-items:center; gap:12px;">
+      <img src="/web/assets/markt-plus-icon.webp" alt="Markt-Plus" style="width:42px; height:42px; border-radius:10px;" />
+      <div>
+        <h1>Gestão de Fornecedores (Modelo Graph-Native)</h1>
+        <p class="subtitulo">Identidade (:Fornecedor) · Contato (:Contato) · Endereço (:Endereco) · Coleções Ativo/Inativo</p>
+      </div>
+    </div>
     <button class="btn-voltar" onclick="window.location.href='/'">Voltar ao Menu</button>
   </header>
 
   <main class="container">
     <div class="tabs">
-      <button id="btn-tab-cad" class="tab-btn ativa" onclick="trocarAba('cadastro')">Cadastrar Novo Fornecedor</button>
-      <button id="btn-tab-lista" class="tab-btn" onclick="trocarAba('lista')">Lista de Fornecedores (Por Setor)</button>
+      <button id="btn-tab-cad" class="tab-btn ativa" onclick="trocarAba('cadastro')">➕ Cadastrar / Atualizar Fornecedor</button>
+      <button id="btn-tab-lista" class="tab-btn" onclick="trocarAba('lista')">📋 Diretório de Fornecedores</button>
     </div>
 
-    <!-- ABA 1: CADASTRO -->
+    <!-- ABA 1: CADASTRO NORMALIZADO -->
     <section id="aba-cadastro" class="painel ativa">
       <form id="form-fornecedor" onsubmit="salvarFornecedor(event)">
-        <div class="grid-form">
-          <div class="campo">
-            <label for="cad-cnpj">CNPJ *</label>
-            <input id="cad-cnpj" type="text" required placeholder="00.000.000/0001-00" />
+        <div class="bloco-secao">
+          <div class="bloco-titulo">1. Identidade da Empresa <span>(:Fornecedor → :Setor)</span></div>
+          <div class="grid-form grid-3">
+            <div class="campo">
+              <label for="cad-cnpj">CNPJ *</label>
+              <input id="cad-cnpj" type="text" required placeholder="00.000.000/0001-00" />
+            </div>
+            <div class="campo">
+              <label for="cad-fantasia">Nome Fantasia *</label>
+              <input id="cad-fantasia" type="text" required placeholder="Nome Fantasia" />
+            </div>
+            <div class="campo">
+              <label for="cad-razao">Razão Social</label>
+              <input id="cad-razao" type="text" placeholder="Razão Social Ltda" />
+            </div>
+            <div class="campo">
+              <label for="cad-setor">Setor Principal *</label>
+              <select id="cad-setor" required>
+                <option value="">Carregando setores...</option>
+              </select>
+            </div>
+            <div class="campo">
+              <label for="cad-prazo">Prazo Médio de Entrega (dias)</label>
+              <input id="cad-prazo" type="number" min="1" value="3" />
+            </div>
+            <div class="campo">
+              <label for="cad-site">Website</label>
+              <input id="cad-site" type="text" placeholder="https://www.fornecedor.com.br" />
+            </div>
           </div>
-          <div class="campo">
-            <label for="cad-telefone">Telefone / WhatsApp</label>
-            <input id="cad-telefone" type="text" placeholder="(00) 00000-0000" />
-          </div>
+        </div>
 
-          <div class="campo">
-            <label for="cad-razao">Razão Social</label>
-            <input id="cad-razao" type="text" placeholder="Razão Social da Empresa" />
+        <div class="bloco-secao">
+          <div class="bloco-titulo">2. Contato Comercial <span>(:Contato via TEM_CONTATO)</span></div>
+          <div class="grid-form">
+            <div class="campo">
+              <label for="cad-contato-nome">Nome do Contato</label>
+              <input id="cad-contato-nome" type="text" placeholder="Ex: Ricardo Mendes" />
+            </div>
+            <div class="campo">
+              <label for="cad-contato-cargo">Cargo do Contato</label>
+              <input id="cad-contato-cargo" type="text" placeholder="Ex: Gerente Comercial" />
+            </div>
+            <div class="campo">
+              <label for="cad-telefone">Telefone / WhatsApp</label>
+              <input id="cad-telefone" type="text" placeholder="(61) 3341-1010" />
+            </div>
+            <div class="campo">
+              <label for="cad-email">E-mail de Contato</label>
+              <input id="cad-email" type="email" placeholder="vendas@fornecedor.com.br" />
+            </div>
           </div>
-          <div class="campo">
-            <label for="cad-email">E-mail de Contato</label>
-            <input id="cad-email" type="email" placeholder="contato@fornecedor.com.br" />
-          </div>
+        </div>
 
-          <div class="campo">
-            <label for="cad-fantasia">Nome Fantasia *</label>
-            <input id="cad-fantasia" type="text" required placeholder="Nome Fantasia" />
-          </div>
-          <div class="campo">
-            <label for="cad-setor">Setor Principal *</label>
-            <select id="cad-setor" required>
-              <option value="">Selecione o Setor Principal</option>
-              <option>Mercearia</option>
-              <option>Bebidas</option>
-              <option>Frutas e Verduras (Hortifruti)</option>
-              <option>Frios</option>
-              <option>Peixaria</option>
-              <option>Laticínios</option>
-              <option>Açougue</option>
-              <option>Padaria</option>
-              <option>Limpeza</option>
-              <option>Higiene Pessoal</option>
-              <option>Papelaria</option>
-              <option>Produtos Diversos</option>
-            </select>
+        <div class="bloco-secao">
+          <div class="bloco-titulo">3. Endereço <span>(:Endereco via TEM_ENDERECO_FORNECEDOR)</span></div>
+          <div class="grid-form grid-4">
+            <div class="campo col-span-2">
+              <label for="cad-logradouro">Logradouro</label>
+              <input id="cad-logradouro" type="text" placeholder="SIA Trecho 3 Lote 120" />
+            </div>
+            <div class="campo">
+              <label for="cad-cidade">Cidade</label>
+              <input id="cad-cidade" type="text" placeholder="Brasília" />
+            </div>
+            <div class="campo">
+              <label for="cad-uf">UF</label>
+              <input id="cad-uf" type="text" maxlength="2" placeholder="DF" />
+            </div>
+            <div class="campo">
+              <label for="cad-cep">CEP</label>
+              <input id="cad-cep" type="text" placeholder="71200-030" />
+            </div>
           </div>
         </div>
 
         <div class="acoes-cadastro">
-          <button type="submit" class="btn-primario">Salvar Fornecedor</button>
+          <button type="submit" class="btn-primario">Salvar Fornecedor no Grafo</button>
         </div>
       </form>
     </section>
 
-    <!-- ABA 2: LISTA E FILTROS -->
+    <!-- ABA 2: DIRETÓRIO + FICHA -->
     <section id="aba-lista" class="painel">
       <div class="barra-filtros">
-        <input id="input-busca" type="text" placeholder="Pesquisar Empresa ou CNPJ..." autocomplete="off" />
-        <div class="filtro-setor">
-          <label for="select-filtro-setor">Filtrar por Setor:</label>
-          <select id="select-filtro-setor">
-            <option value="Todos">Todos</option>
-            <option>Mercearia</option>
-            <option>Bebidas</option>
-            <option>Frutas e Verduras (Hortifruti)</option>
-            <option>Frios</option>
-            <option>Peixaria</option>
-            <option>Laticínios</option>
-            <option>Açougue</option>
-            <option>Padaria</option>
-            <option>Limpeza</option>
-            <option>Higiene Pessoal</option>
-            <option>Papelaria</option>
-            <option>Produtos Diversos</option>
-          </select>
-        </div>
+        <input id="input-busca" type="text" placeholder="Pesquisar por Nome Fantasia, CNPJ ou FOR-ID..." autocomplete="off" />
+        <select id="select-filtro-setor">
+          <option value="Todos">Setor: Todos</option>
+        </select>
+        <select id="select-filtro-estado">
+          <option value="Ativo">🟢 Ativos (FornecedorAtivO)</option>
+          <option value="Inativo">⚫ Inativos (FornecedorInativO)</option>
+          <option value="Todos">Todos os Estados</option>
+        </select>
       </div>
 
       <div class="tabela-wrapper">
         <table>
           <thead>
             <tr>
-              <th class="centro">CNPJ</th>
+              <th>ID</th>
               <th>NOME FANTASIA</th>
-              <th class="centro">TELEFONE</th>
-              <th>E-MAIL</th>
-              <th class="centro">SETOR ATENDIDO</th>
+              <th class="centro">CNPJ</th>
+              <th class="centro">SETOR</th>
+              <th>CONTATO</th>
+              <th class="centro">PRAZO</th>
+              <th class="centro">PRODS / POs</th>
+              <th class="centro">ESTADO</th>
             </tr>
           </thead>
           <tbody id="tbody-fornecedores"></tbody>
         </table>
+      </div>
+
+      <div id="ficha-fornecedor" class="ficha-card oculto">
+        <div class="ficha-header">
+          <div>
+            <span id="ff-id" class="chip-id">FOR---</span>
+            <strong id="ff-nome" style="font-size:16px; margin-left:8px;">--</strong>
+            <span id="ff-estado" class="badge" style="margin-left:8px;">--</span>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button id="btn-toggle-forn" class="btn-cinza" onclick="alternarStatusFornecedor()">Inativar</button>
+            <button class="btn-azul" onclick="carregarParaEdicao()">Editar no Formulário</button>
+            <button class="btn-outline" onclick="fecharFichaFornecedor()">Fechar</button>
+          </div>
+        </div>
+        <div id="ff-detalhes" class="ff-grid"></div>
+        <div class="ff-prods-box">
+          <h4>Produtos vinculados (:FORNECE_PRODUTO)</h4>
+          <ul id="ff-produtos"></ul>
+        </div>
       </div>
     </section>
   </main>

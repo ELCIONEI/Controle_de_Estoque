@@ -3,52 +3,166 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Setor de Compras - Controle de Reposição</title>
-  <link rel="stylesheet" href="/web/css/compras.css" />
+  <title>Compras &amp; Pedidos de Compra — Markt-Plus</title>
+  <link rel="icon" type="image/png" href="/web/assets/favicon.png" />
+  <link rel="stylesheet" href="/web/css/compras.css?v=4" />
 </head>
 <body>
   <header>
-    <h1>🛒 Setor de Compras - Controle de Reposição</h1>
+    <div style="display:flex; align-items:center; gap:12px;">
+      <img src="/web/assets/markt-plus-icon.webp" alt="Markt-Plus" style="width:42px; height:42px; border-radius:10px;" />
+      <div>
+        <h1>Setor de Compras &amp; Pedidos de Compra — Markt-Plus</h1>
+        <p class="subtitulo" id="lbl-faixas">Carregando faixas de aprovação L1 / L2 / L3 do grafo...</p>
+      </div>
+    </div>
     <button class="btn-voltar" onclick="window.location.href='/'">Voltar ao Menu</button>
   </header>
 
   <main class="container">
-    <div class="barra-topo">
-      <input id="input-busca" type="text" placeholder="Pesquisar por Código ou Produto..." autocomplete="off" />
-      <div class="legenda">
-        <span class="dot-alerta"></span> Estoque abaixo ou igual ao mínimo
-      </div>
+    <div class="tabs">
+      <button id="btn-tab-rec" class="tab-btn ativa" onclick="trocarAba('recomendacoes')">🚚 Reposição por Fornecedor (1 PO/Fornecedor)</button>
+      <button id="btn-tab-pos" class="tab-btn" onclick="trocarAba('pos')">📋 Ciclo de POs (L1→L2→L3 · Resubmissão · Fin.)</button>
+      <button id="btn-tab-min" class="tab-btn" onclick="trocarAba('minimos')">⚙️ Estoque Mínimo (:NivelReposicao)</button>
+      <button id="btn-tab-pol" class="tab-btn" onclick="trocarAba('politica')">⚖️ Política de Faixas (:PolicyChange)</button>
     </div>
 
-    <div class="tabela-wrapper">
-      <table>
-        <thead>
-          <tr>
-            <th class="centro">CÓDIGO</th>
-            <th>PRODUTO</th>
-            <th class="centro">SETOR</th>
-            <th class="centro">QTD. ATUAL</th>
-            <th class="centro">ESTOQUE MÍN.</th>
-          </tr>
-        </thead>
-        <tbody id="tbody-compras"></tbody>
-      </table>
-    </div>
+    <!-- ABA 1: RECOMENDAÇÕES AGRUPADAS POR FORNECEDOR (MULTI-ITENS) -->
+    <section id="aba-recomendacoes" class="painel ativa">
+      <div class="info-banner">
+        <strong>Regra Markt-Plus:</strong> 1 Pedido de Compra consolidado por Fornecedor (impede fatiamento de PO para driblar alçadas L2/L3). Desvios acima de <code>3×</code> ou abaixo de <code>1/3</code> da recomendação são sinalizados automaticamente.
+      </div>
+      <div id="lista-recomendacoes" class="lista-pos"></div>
+    </section>
 
-    <div class="painel-controle">
-      <div id="lbl-selecionado" class="info-selecionado">
-        Clique em um produto na tabela para ajustar o estoque mínimo.
+    <!-- ABA 2: CICLO COMPLETO DE POs (CASCATA L1->L2->L3, RESUBMISSÃO, RECEBIMENTO, FINANCEIRO) -->
+    <section id="aba-pos" class="painel">
+      <div class="barra-topo">
+        <input id="input-busca-po" type="text" placeholder="Pesquisar por PO-Number, Fornecedor ou Justificativa..." autocomplete="off" />
+        <select id="filtro-estado-po">
+          <option value="Todos">Estado PO: Todos</option>
+          <option value="PriorityPoS">🚨 PriorityPoS (Direto L3)</option>
+          <option value="NewPoS">🆕 NewPoS (Cascata L1 → L2 → L3)</option>
+          <option value="ApprovedPoS">✅ ApprovedPoS (Comprador Submeter)</option>
+          <option value="SubmittedPoS">🚚 SubmittedPoS (Recebimento → Financeiro)</option>
+          <option value="RejectedPoS">❌ RejectedPoS (Resubmeter ou Cancelar)</option>
+          <option value="CancelledPoS">⛔ CancelledPoS (Cancelado)</option>
+          <option value="ClosedPoS">🏁 ClosedPoS (Recebido &amp; Pago)</option>
+        </select>
+        <button class="btn-azul" onclick="carregarPOs()">Atualizar</button>
       </div>
-      <div class="grupo-ajuste">
-        <label for="input-novo-minimo">Novo Estoque Mínimo:</label>
-        <input id="input-novo-minimo" type="number" min="0" placeholder="Ex: 15" />
-        <button id="btn-atualizar" class="btn-atualizar" disabled onclick="atualizarEstoqueMinimo()">
-          Atualizar Produto Selecionado
-        </button>
+      <div id="lista-pos" class="lista-pos"></div>
+    </section>
+
+    <!-- ABA 3: AJUSTE DE ESTOQUE MÍNIMO -->
+    <section id="aba-minimos" class="painel">
+      <div class="barra-topo">
+        <input id="input-busca" type="text" placeholder="Pesquisar por Código, Produto ou Fornecedor..." autocomplete="off" />
+        <select id="filtro-estado-prod">
+          <option value="ALERTA">⚠️ Em Alerta (Estoque Baixo + Esgotado)</option>
+          <option value="Todos">Todos os Produtos</option>
+          <option value="ProdutoEsgotadO">🔴 Esgotado</option>
+          <option value="ProdutoEstoqueBaixO">🟡 Estoque Baixo</option>
+          <option value="ProdutoDisponiveL">🟢 Disponível</option>
+        </select>
       </div>
-    </div>
+
+      <div class="tabela-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th class="centro">EAN</th>
+              <th>PRODUTO</th>
+              <th>FORNECEDOR</th>
+              <th class="centro">ESTOQUE</th>
+              <th class="centro">EM PO</th>
+              <th class="centro">MÍNIMO</th>
+              <th class="centro">SUGESTÃO</th>
+              <th class="centro">ESTADO NO GRAFO</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-compras"></tbody>
+        </table>
+      </div>
+
+      <div class="card-acao">
+        <h3>⚙️ Ajustar Isótopo de Reposição (:NivelReposicao)</h3>
+        <div id="lbl-selecionado" class="info-selecionado">Clique em um produto na tabela para ajustar o estoque mínimo.</div>
+        <div class="grupo-ajuste">
+          <label for="input-novo-minimo">Novo Mínimo:</label>
+          <input id="input-novo-minimo" type="number" min="0" placeholder="Ex: 15" />
+          <button id="btn-atualizar" class="btn-azul" disabled onclick="atualizarEstoqueMinimo()">Atualizar Mínimo</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABA 4: POLÍTICA DE FAIXAS DE APROVAÇÃO (PolicyChange) -->
+    <section id="aba-politica" class="painel">
+      <div class="card-acao" style="margin-bottom:18px;">
+        <h3>⚖️ Alteração Governada de Faixas L1 / L2 / L3 (:PolicyChange)</h3>
+        <p class="muted" style="font-size:13px; margin-bottom:12px;">
+          As faixas devem ser estritamente contíguas (<code>0 &lt; L1 &lt; L2 &lt; L3</code>). Somente <strong>Administrador</strong> ou <strong>Gerente Geral (L3)</strong> pode aplicar alterações. Cada mudança gera um nó imutável <code>(:PolicyChange)</code> no grafo.
+        </p>
+        <div class="grid-politica">
+          <div>
+            <label for="pol-l1">Teto L1 (R$)</label>
+            <input id="pol-l1" type="number" step="0.01" min="1" />
+          </div>
+          <div>
+            <label for="pol-l2">Teto L2 (R$)</label>
+            <input id="pol-l2" type="number" step="0.01" min="1" />
+          </div>
+          <div>
+            <label for="pol-l3">Teto L3 (R$)</label>
+            <input id="pol-l3" type="number" step="0.01" min="1" />
+          </div>
+        </div>
+        <div style="margin-top:12px;">
+          <label for="pol-just" style="font-size:12px; color:#ccc; display:block; margin-bottom:4px;">Justificativa obrigatória:</label>
+          <input id="pol-just" type="text" style="width:100%;" placeholder="Ex: Reajuste de alçadas para compras de fim de ano" />
+        </div>
+        <div style="margin-top:12px;">
+          <button class="btn-verde" onclick="salvarPoliticaFaixas()">Aplicar Alteração Governada</button>
+        </div>
+      </div>
+
+      <div class="card-acao">
+        <h3>📜 Histórico de Alterações de Política (:PolicyChange — Never Delete)</h3>
+        <div id="lista-politicas" style="margin-top:10px;"></div>
+      </div>
+    </section>
   </main>
 
-  <script src="/web/js/compras.js"></script>
+  <!-- MODAL: RESUBMETER PO REJEITADO (HAS_PREVIOUS_PO) -->
+  <div id="modal-resub" class="modal-bg">
+    <div class="modal-card">
+      <h3>🔁 Resubmeter PO Rejeitado (<span id="resub-po-num">--</span>)</h3>
+      <p id="resub-motivo-ant" class="muted" style="font-size:13px; margin:6px 0 12px;"></p>
+      <div id="resub-itens-box"></div>
+      <label for="resub-just" style="font-size:12px; color:#ccc; display:block; margin:10px 0 4px;">Justificativa da resubmissão (o que mudou):</label>
+      <input id="resub-just" type="text" style="width:100%;" placeholder="Ex: Quantidades ajustadas conforme demanda semanal" />
+      <div class="po-acoes" style="margin-top:14px; justify-content:flex-end;">
+        <button class="btn-cinza" onclick="fecharModalResub()">Cancelar</button>
+        <button class="btn-verde" onclick="confirmarResubmissao()">Criar Novo PO (HAS_PREVIOUS_PO)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: RECEBIMENTO FÍSICO COM LOTES E VALIDADES (HAS_WAREHOUSE_DELIVERY) -->
+  <div id="modal-receb" class="modal-bg">
+    <div class="modal-card" style="max-width: 680px;">
+      <h3>📥 Recebimento Físico &amp; Registro de Lotes (<span id="receb-po-num">--</span>)</h3>
+      <p class="muted" style="font-size:13px; margin:6px 0 12px;">
+        Informe o <strong>Número do Lote</strong>, <strong>Fabricação</strong> e <strong>Validade</strong> reais conforme a nota fiscal / embalagem. Deixar em branco usa o padrão automático.
+      </p>
+      <div id="receb-itens-box"></div>
+      <div class="po-acoes" style="margin-top:14px; justify-content:flex-end;">
+        <button class="btn-cinza" onclick="fecharModalReceb()">Cancelar</button>
+        <button class="btn-verde" onclick="confirmarRecebimento()">Confirmar Recebimento &amp; Criar Lotes</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/web/js/compras.js?v=4"></script>
 </body>
 </html>
