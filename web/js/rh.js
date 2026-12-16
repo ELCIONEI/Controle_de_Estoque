@@ -33,7 +33,6 @@ function obterPrefixoCargo(cargo) {
   if (c.includes("gerente")) return "GER-";
   if (c.includes("supervisor")) return "SUP-";
   if (c.includes("assistente")) return "ACO-";
-  if (c.includes("comprador")) return "BUY-";
   if (c.includes("estoqu")) return "EST-";
   if (c.includes("conferente")) return "REC-";
   if (c.includes("financeiro")) return "FIN-";
@@ -75,9 +74,70 @@ async function carregarOpcoesRH() {
   });
 }
 
+const PERM_KEYS = ["estoque", "compras", "rh", "fornecedores", "vendas", "liberacoes", "merito"];
+
+function _permsPadraoCargo(nomeCargo) {
+  const info = cargosMap[nomeCargo];
+  if (!info) {
+    return { estoque: false, compras: false, rh: false, fornecedores: false, vendas: false, liberacoes: false, merito: false };
+  }
+  return {
+    estoque: Boolean(info.perm_estoque),
+    compras: Boolean(info.perm_compras),
+    rh: Boolean(info.perm_rh),
+    fornecedores: Boolean(info.perm_fornecedores),
+    vendas: Boolean(info.perm_vendas),
+    liberacoes: Boolean(info.perm_liberacoes),
+    merito: Boolean(info.perm_merito),
+  };
+}
+
+function preencherPermsUI(prefixo, perms) {
+  PERM_KEYS.forEach((k) => {
+    const el = document.getElementById(`${prefixo}-perm-${k}`);
+    if (el) el.checked = Boolean(perms?.[k]);
+  });
+  atualizarBadgePermUI(prefixo);
+}
+
+function lerPermsUI(prefixo) {
+  const out = {};
+  PERM_KEYS.forEach((k) => {
+    const el = document.getElementById(`${prefixo}-perm-${k}`);
+    out[k] = Boolean(el?.checked);
+  });
+  return out;
+}
+
+function atualizarBadgePermUI(prefixo) {
+  const cargo = document.getElementById(`${prefixo}-cargo`)?.value || "";
+  const padrao = _permsPadraoCargo(cargo);
+  const atual = lerPermsUI(prefixo);
+  const custom = Boolean(cargo) && PERM_KEYS.some((k) => atual[k] !== padrao[k]);
+  const bdg = document.getElementById(`badge-perm-${prefixo}`);
+  if (!bdg) return;
+  if (custom) {
+    bdg.textContent = "🟠 Customizado (exceção individual)";
+    bdg.className = "badge badge-custom";
+  } else {
+    bdg.textContent = "🟢 Padrão do cargo";
+    bdg.className = "badge badge-verde";
+  }
+}
+
+function restaurarPermsUI(prefixo) {
+  const cargo = document.getElementById(`${prefixo}-cargo`)?.value || "";
+  preencherPermsUI(prefixo, _permsPadraoCargo(cargo));
+}
+
 document.getElementById("cad-cargo").addEventListener("change", () => {
   const cargo = document.getElementById("cad-cargo").value;
   document.getElementById("cad-matricula").value = cargo ? `${obterPrefixoCargo(cargo)}${numeroGerado}` : "";
+  const selCarga = document.getElementById("cad-carga");
+  if (selCarga && cargo) {
+    selCarga.value = cargo.toLowerCase().includes("operador") ? "360" : "480";
+  }
+  preencherPermsUI("cad", _permsPadraoCargo(cargo));
   const info = cargosMap[cargo];
   const box = document.getElementById("info-cargo-cad");
   if (!info) {
@@ -91,9 +151,14 @@ document.getElementById("cad-cargo").addEventListener("change", () => {
   if (info.perm_fornecedores) perms.push("Fornecedores");
   if (info.perm_vendas) perms.push("Vendas");
   if (info.perm_liberacoes) perms.push("Liberações");
+  if (info.perm_merito) perms.push("Busca Avançada & Mérito");
   if (info.perm_pdv) perms.push("PDV");
   const lim = info.limite_aprovacao ? ` · Alçada ${info.nivel_aprovacao} até R$ ${Number(info.limite_aprovacao).toLocaleString("pt-BR")}` : "";
-  box.innerHTML = `<strong>${info.nome}</strong>${lim} — Permissões RBAC: <em>${perms.join(", ") || "Nenhuma"}</em>`;
+  box.innerHTML = `<strong>${info.nome}</strong>${lim} — Padrão do cargo: <em>${perms.join(", ") || "Nenhuma"}</em>`;
+});
+
+document.getElementById("edit-cargo").addEventListener("change", () => {
+  atualizarBadgePermUI("edit");
 });
 
 async function cadastrarFuncionario(e) {
@@ -107,6 +172,13 @@ async function cadastrarFuncionario(e) {
     telefone: document.getElementById("cad-telefone").value.trim(),
     senha: document.getElementById("cad-senha").value.trim(),
     matricula: document.getElementById("cad-matricula").value.trim(),
+    carga_horaria_diaria_min: parseInt(document.getElementById("cad-carga").value || "480"),
+    horario_entrada_previsto: document.getElementById("cad-horario-ent").value || "08:00",
+    data_nascimento: document.getElementById("cad-dn").value.trim(),
+    genero: document.getElementById("cad-genero").value,
+    estado_civil: document.getElementById("cad-estado-civil").value,
+    naturalidade: document.getElementById("cad-naturalidade").value.trim(),
+    permissoes: lerPermsUI("cad"),
   };
 
   const resp = await fetch("/api/rh/cadastrar", {
@@ -184,6 +256,32 @@ async function abrirFichaFuncionario(mat) {
   document.getElementById("edit-supervisor").value = f.supervisor_id || "";
   document.getElementById("edit-email").value = f.email || "";
   document.getElementById("edit-telefone").value = f.telefone || "";
+  document.getElementById("edit-carga").value = String(f.carga_horaria_diaria_min || 480);
+  document.getElementById("edit-horario-ent").value = f.horario_entrada_previsto || "08:00";
+  document.getElementById("edit-dn").value = f.data_nascimento || "";
+  document.getElementById("edit-genero").value = f.genero || "";
+  document.getElementById("edit-estado-civil").value = f.estado_civil || "";
+  document.getElementById("edit-naturalidade").value = f.naturalidade || "";
+  preencherPermsUI("edit", f.permissoes || _permsPadraoCargo(f.cargo));
+
+  const ulDep = document.getElementById("lista-dependentes");
+  const deps = f.dependentes || [];
+  if (deps.length) {
+    ulDep.innerHTML = deps
+      .map((d) => {
+        const idadeTxt = d.idade !== null && d.idade !== undefined ? ` · <strong>${d.idade} ano(s)</strong>` : "";
+        const dnTxt = d.data_nascimento ? ` (Nasc: ${d.data_nascimento})` : "";
+        return `
+          <li>
+            <span><strong>${d.nome}</strong> — ${d.parentesco}${idadeTxt}${dnTxt}</span>
+            <button type="button" class="btn-dep-del" onclick="removerDependenteUI('${d.id}')">Remover</button>
+          </li>
+        `;
+      })
+      .join("");
+  } else {
+    ulDep.innerHTML = `<li class="muted">Nenhum dependente cadastrado.</li>`;
+  }
 
   if (podeVerCpf) {
     const btnRev = document.getElementById("btn-revelar-cpf");
@@ -235,6 +333,13 @@ async function salvarEdicao() {
     email: document.getElementById("edit-email").value.trim(),
     telefone: document.getElementById("edit-telefone").value.trim(),
     supervisor_id: document.getElementById("edit-supervisor").value,
+    carga_horaria_diaria_min: parseInt(document.getElementById("edit-carga").value || "480"),
+    horario_entrada_previsto: document.getElementById("edit-horario-ent").value || "08:00",
+    data_nascimento: document.getElementById("edit-dn").value.trim(),
+    genero: document.getElementById("edit-genero").value,
+    estado_civil: document.getElementById("edit-estado-civil").value,
+    naturalidade: document.getElementById("edit-naturalidade").value.trim(),
+    permissoes: lerPermsUI("edit"),
   };
   if (!payload.nome || !payload.cargo) return alert("Nome e Cargo são obrigatórios.");
 
@@ -293,6 +398,34 @@ function bloquearEdicao() {
   matriculaAtualEdicao = "";
   document.getElementById("ficha-funcionario").classList.add("oculto");
   carregarDiretorio();
+}
+
+async function adicionarDependenteUI() {
+  if (!matriculaAtualEdicao) return;
+  const payload = {
+    nome: document.getElementById("dep-nome").value.trim(),
+    parentesco: document.getElementById("dep-parentesco").value,
+    data_nascimento: document.getElementById("dep-dn").value.trim(),
+    genero: document.getElementById("dep-genero").value,
+  };
+  if (!payload.nome) return alert("Informe o nome completo do dependente.");
+  const resp = await fetch(`/api/rh/funcionario/${encodeURIComponent(matriculaAtualEdicao)}/dependentes`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await resp.json();
+  if (!resp.ok) return alert(data.detail || "Falha ao adicionar dependente.");
+  document.getElementById("dep-nome").value = "";
+  document.getElementById("dep-dn").value = "";
+  await abrirFichaFuncionario(matriculaAtualEdicao);
+}
+
+async function removerDependenteUI(depId) {
+  if (!confirm("Remover este dependente do cadastro?")) return;
+  const resp = await fetch(`/api/rh/dependentes/${encodeURIComponent(depId)}`, { method: "DELETE" });
+  if (!resp.ok) return alert("Falha ao remover dependente.");
+  await abrirFichaFuncionario(matriculaAtualEdicao);
 }
 
 document.getElementById("busca-matricula").addEventListener("input", carregarDiretorio);

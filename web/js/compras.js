@@ -3,6 +3,16 @@ if (!usuario || !usuario.permissoes?.compras) {
   window.location.href = "/";
 }
 
+const PODE_EDITAR_POLITICA = ["administrador", "gerente geral", "gerente de compras"].includes(
+  (usuario?.cargo || "").trim().toLowerCase()
+);
+if (!PODE_EDITAR_POLITICA) {
+  const btnPol = document.getElementById("btn-tab-pol");
+  const secPol = document.getElementById("aba-politica");
+  if (btnPol) btnPol.style.display = "none";
+  if (secPol) secPol.style.display = "none";
+}
+
 let produtoSelecionado = null;
 let faixasAtuais = { L1: { limite: 5000 }, L2: { limite: 12500 }, L3: { limite: 500000 } };
 let recomendacoesCache = [];
@@ -39,6 +49,9 @@ function calcularNivel(valor, prioritario = false) {
 }
 
 function trocarAba(aba) {
+  if (aba === "politica" && !PODE_EDITAR_POLITICA) {
+    return;
+  }
   const mapa = {
     recomendacoes: ["btn-tab-rec", "aba-recomendacoes"],
     pos: ["btn-tab-pos", "aba-pos"],
@@ -255,7 +268,7 @@ async function carregarPOs() {
       if (po.l2_aprovador) trilha.push(`✅ L2: ${po.l2_aprovador}`);
       if (po.l3_aprovador) trilha.push(`✅ L3: ${po.l3_aprovador}`);
       if (!trilha.length && po.legado_aprovador) trilha.push(`✅ ${po.legado_nivel || "Aprovado"}: ${po.legado_aprovador}`);
-      if (po.comprador_nome) trilha.push(`🚚 Comprador: ${po.comprador_nome}`);
+      if (po.comprador_nome) trilha.push(`🚚 Submetido por: ${po.comprador_nome}`);
       if (po.recebimento_nome) trilha.push(`📥 Recebido por: ${po.recebimento_nome}`);
       if (po.financeiro_nome) trilha.push(`💰 Pago por: ${po.financeiro_nome}`);
 
@@ -267,7 +280,7 @@ async function carregarPOs() {
           <button class="btn-cinza btn-sm" onclick="decidirPO('${po.po_number}', 'cancelar')">⛔ Cancelar</button>
         `;
       } else if (po.estado_grafo === "ApprovedPoS") {
-        botoes = `<button class="btn-azul btn-sm" onclick="decidirPO('${po.po_number}', 'submeter')">🚚 Submeter ao Fornecedor (Comprador)</button>`;
+        botoes = `<button class="btn-azul btn-sm" onclick="decidirPO('${po.po_number}', 'submeter')">🚚 Submeter ao Fornecedor (Ger. Compras)</button>`;
       } else if (po.estado_grafo === "SubmittedPoS" && !po.entregue_estoque) {
         botoes = `<button class="btn-azul btn-sm" onclick="abrirModalReceb('${po.po_number}')">📥 Registrar Recebimento Físico &amp; Lotes (Estoque/Conferente)</button>`;
       } else if (po.estado_grafo === "SubmittedPoS" && po.entregue_estoque) {

@@ -3,9 +3,13 @@ __pycache__/
 *.py[cod]
 venv/
 .venv/
+.pytest_cache/
 
 # Segredos e variáveis de ambiente
 .env
+
+# Arquivos operacionais / backups de expurgo 12 meses
+arquivos_expurgados_pdv/
 
 # Sistema e IDEs
 .DS_Store

@@ -1,17 +1,42 @@
 const usuario = JSON.parse(sessionStorage.getItem("usuario") || "null");
-if (!usuario) {
+if (!usuario || usuario.destino !== "pdv") {
+  if (usuario) {
+    alert("Segregação de funções: somente Operadores de Caixa podem operar o PDV para realizar vendas.");
+  }
   window.location.href = "/";
 } else {
   document.getElementById("info-operador").textContent = `Operador: ${usuario.nome} (${usuario.matricula})`;
+  verificarPontoEntradaPdv();
+}
+
+async function verificarPontoEntradaPdv() {
+  try {
+    const resp = await fetch(`/api/ponto/hoje/${encodeURIComponent(usuario.matricula)}`);
+    if (!resp.ok) return;
+    const { ponto } = await resp.json();
+    if (ponto && !ponto.entrada_batida) {
+      if (confirm(`⏱️ Olá ${usuario.nome}! Você ainda não registrou o ponto de ENTRADA hoje (carga: ${ponto.carga_diaria_texto}). Deseja registrar sua Entrada agora?`)) {
+        const r = await fetch("/api/ponto/bater", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ matricula: usuario.matricula, sessao_autenticada: true, tipo_batida: "ENTRADA" }),
+        });
+        const d = await r.json();
+        if (r.ok && d.mensagem) mostrarMsgLeitura(d.mensagem, false);
+      }
+    }
+  } catch (_) {}
 }
 
 let listaItens = []; // [{ seq, quantidade, produto, autorizadoPor }]
 let sequenciaAtual = 0;
 let valorTotal = 0;
+let valorSubtotalItens = 0;
 let valorBruto = 0;
+let descontoClubeTotal = 0;
 let economiaTotal = 0;
 let formaPagamentoAtual = "Dinheiro";
-let clienteAtual = { id: "CLI-000", nome: "Consumidor Final", documento: "", fidelidade: "Padrao" };
+let clienteAtual = { id: "CLI-000", nome: "Consumidor Final", documento: "", fidelidade: "Padrao", desconto_pct: 0 };
 let clientesCache = [];
 let limiteQtdSemGerente = 10;
 let cancelamentosPendentes = {}; // { [seq]: { reqId, timer } }
@@ -191,8 +216,10 @@ function atualizarHeroItem(item) {
 function desenharCarrinho() {
   const tbody = document.getElementById("tbody-carrinho");
   tbody.innerHTML = "";
+  valorSubtotalItens = 0;
   valorTotal = 0;
   valorBruto = 0;
+  descontoClubeTotal = 0;
   let totalUnidades = 0;
 
   const pillStatus = document.getElementById("badge-status-caixa");
@@ -210,7 +237,7 @@ function desenharCarrinho() {
       const unit = parseFloat(p.preco || 0);
       const orig = parseFloat(p.preco_original || unit);
       const sub = unit * item.quantidade;
-      valorTotal += sub;
+      valorSubtotalItens += sub;
       valorBruto += orig * item.quantidade;
       totalUnidades += item.quantidade;
 
@@ -247,16 +274,25 @@ function desenharCarrinho() {
     });
   }
 
+  const pctClube = Number(clienteAtual?.desconto_pct || 0);
+  descontoClubeTotal = pctClube > 0 ? Number((valorSubtotalItens * (pctClube / 100)).toFixed(2)) : 0;
+  valorTotal = Number(Math.max(0, valorSubtotalItens - descontoClubeTotal).toFixed(2));
   economiaTotal = Math.max(0, valorBruto - valorTotal);
+
   document.getElementById("lbl-total").textContent = formatarMoeda(valorTotal);
   document.getElementById("lbl-qtd-itens").textContent = `${listaItens.length} item(ns) · ${totalUnidades} un.`;
 
   const econEl = document.getElementById("lbl-economia");
   const brutoEl = document.getElementById("lbl-bruto-desconto");
   if (economiaTotal > 0.009) {
-    econEl.textContent = `🏷️ Economia: ${formatarMoeda(economiaTotal)}`;
+    const tagClube = descontoClubeTotal > 0.009 ? ` (incl. ⭐ Clube -${pctClube}%: ${formatarMoeda(descontoClubeTotal)})` : "";
+    econEl.textContent = `🏷️ Economia: ${formatarMoeda(economiaTotal)}${tagClube}`;
     econEl.classList.remove("oculto");
     brutoEl.textContent = `Bruto ${formatarMoeda(valorBruto)} · Desc. -${formatarMoeda(economiaTotal)}`;
+  } else if (pctClube > 0) {
+    econEl.textContent = `⭐ Clube ${clienteAtual.fidelidade} ativo (-${pctClube}% no total)`;
+    econEl.classList.remove("oculto");
+    brutoEl.textContent = "";
   } else {
     econEl.classList.add("oculto");
     brutoEl.textContent = "";
@@ -322,52 +358,154 @@ function selecionarProdutoBusca(idx) {
   tentarAdicionarProduto(p, qtd);
 }
 
-// --- MODAL F8: CLIENTE / FIDELIDADE ---
+// --- MODAL F8: CLIENTE / CLUBE MARKT-PLUS ---
+function _soDigitos(s) {
+  return String(s || "").replace(/\D/g, "");
+}
+
 function abrirModalCliente() {
   document.getElementById("modal-cliente").style.display = "flex";
+  voltarBuscaCliente();
   const inp = document.getElementById("input-busca-cliente");
   inp.value = "";
   renderizarClientes("");
   inp.focus();
 }
 
+function voltarBuscaCliente() {
+  document.getElementById("box-cad-cliente").classList.add("oculto");
+  document.getElementById("box-busca-cliente").classList.remove("oculto");
+  document.getElementById("cad-cli-erro").textContent = "";
+}
+
+function sincronizarDescontoNivelClube() {
+  const mapa = { Bronze: 3, Prata: 5, Ouro: 8 };
+  const nv = document.getElementById("cad-cli-nivel").value;
+  document.getElementById("cad-cli-desc").value = mapa[nv] ?? 3;
+}
+
+function abrirFormNovoClienteClube(termoPre = "") {
+  const termo = (termoPre || document.getElementById("input-busca-cliente").value || "").trim();
+  const dig = _soDigitos(termo);
+  document.getElementById("box-busca-cliente").classList.add("oculto");
+  document.getElementById("box-cad-cliente").classList.remove("oculto");
+  document.getElementById("cad-cli-erro").textContent = "";
+  document.getElementById("cad-cli-doc").value = dig.length >= 6 ? termo : "";
+  document.getElementById("cad-cli-nome").value = dig.length < 6 ? termo : "";
+  document.getElementById("cad-cli-tel").value = "";
+  document.getElementById("cad-cli-nivel").value = "Bronze";
+  sincronizarDescontoNivelClube();
+  if (dig.length >= 6) {
+    document.getElementById("cad-cli-nome").focus();
+  } else {
+    document.getElementById("cad-cli-doc").focus();
+  }
+}
+
+async function salvarNovoClienteClube() {
+  const errEl = document.getElementById("cad-cli-erro");
+  errEl.textContent = "";
+  const payload = {
+    documento: document.getElementById("cad-cli-doc").value.trim(),
+    nome: document.getElementById("cad-cli-nome").value.trim(),
+    nivel_fidelidade: document.getElementById("cad-cli-nivel").value,
+    desconto_pct: parseFloat(document.getElementById("cad-cli-desc").value || "0"),
+    telefone: document.getElementById("cad-cli-tel").value.trim(),
+  };
+  if (!payload.documento || !payload.nome) {
+    errEl.textContent = "Preencha o CPF/CNPJ e o Nome Completo.";
+    return;
+  }
+
+  const resp = await fetch("/api/pdv/clientes", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await resp.json();
+  if (!resp.ok) {
+    errEl.textContent = data.detail || "Não foi possível cadastrar o cliente.";
+    return;
+  }
+
+  const novoCli = data.cliente;
+  clientesCache.push(novoCli);
+  selecionarCliente(novoCli.id);
+  mostrarMsgLeitura(`⭐ ${data.mensagem}`, false);
+}
+
 document.getElementById("input-busca-cliente").addEventListener("input", (e) => {
   renderizarClientes(e.target.value);
 });
 
+document.getElementById("input-busca-cliente").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    const primeiro = document.querySelector("#lista-clientes-pdv .cli-item");
+    if (primeiro) {
+      primeiro.click();
+    } else {
+      abrirFormNovoClienteClube(e.target.value);
+    }
+  }
+});
+
 function renderizarClientes(filtro) {
-  const f = (filtro || "").trim().toLowerCase();
-  const filtrados = clientesCache.filter(
-    (c) => !f || c.nome.toLowerCase().includes(f) || (c.documento || "").toLowerCase().includes(f)
-  );
+  const raw = (filtro || "").trim();
+  const f = raw.toLowerCase();
+  const fDig = _soDigitos(raw);
+  const filtrados = clientesCache.filter((c) => {
+    if (!f) return true;
+    const nomeOk = (c.nome || "").toLowerCase().includes(f);
+    const docRawOk = (c.documento || "").toLowerCase().includes(f);
+    const docDigOk = fDig.length >= 3 && _soDigitos(c.documento).includes(fDig);
+    return nomeOk || docRawOk || docDigOk;
+  });
   const box = document.getElementById("lista-clientes-pdv");
   if (!filtrados.length) {
-    box.innerHTML = `<div style="text-align:center;color:#94a3b8;padding:18px;">Nenhum cliente encontrado.</div>`;
+    const labelTermo = raw.replace(/</g, "&lt;");
+    box.innerHTML = `
+      <div style="text-align:center;color:#94a3b8;padding:18px;">
+        <div style="margin-bottom:12px;">Nenhum cliente encontrado para <strong>"${labelTermo}"</strong>.</div>
+        <button type="button" class="btn-verde" style="max-width:340px;margin:0 auto;" onclick="abrirFormNovoClienteClube()">
+          ➕ Cadastrar no Clube Markt-Plus agora
+        </button>
+      </div>
+    `;
     return;
   }
   box.innerHTML = filtrados
-    .map(
-      (c) => `
-      <div class="cli-item" onclick="selecionarCliente('${c.id}')">
-        <div>
-          <strong>${c.nome}</strong>
-          <div style="font-size:11px;color:#94a3b8;">${c.documento || "Sem documento"} · ${c.id}</div>
+    .map((c) => {
+      const desc = Number(c.desconto_pct || 0);
+      const badge = desc > 0
+        ? `<span class="cli-badge-desc">⭐ ${c.fidelidade} · -${desc}%</span>`
+        : `<span class="cli-badge">${c.fidelidade}</span>`;
+      return `
+        <div class="cli-item" onclick="selecionarCliente('${c.id}')">
+          <div>
+            <strong>${c.nome}</strong>
+            <div style="font-size:11px;color:#94a3b8;">${c.documento || "Sem documento"} · ${c.id}</div>
+          </div>
+          ${badge}
         </div>
-        <span class="cli-badge">${c.fidelidade}</span>
-      </div>
-    `
-    )
+      `;
+    })
     .join("");
 }
 
 function selecionarCliente(cliId) {
   const encontrado = clientesCache.find((c) => c.id === cliId) || {
-    id: "CLI-000", nome: "Consumidor Final", documento: "", fidelidade: "Padrao",
+    id: "CLI-000", nome: "Consumidor Final", documento: "", fidelidade: "Padrao", desconto_pct: 0,
   };
   clienteAtual = encontrado;
-  document.getElementById("lbl-cliente-topo").textContent = encontrado.nome;
+  const pct = Number(encontrado.desconto_pct || 0);
+  document.getElementById("lbl-cliente-topo").textContent =
+    pct > 0 ? `${encontrado.nome} (⭐ -${pct}%)` : encontrado.nome;
   document.querySelector(".chip-cliente").classList.toggle("identificado", encontrado.id !== "CLI-000");
-  fecharModal("modal-cliente");
+  desenharCarrinho();
+  if (document.getElementById("modal-cliente").style.display === "flex") {
+    fecharModal("modal-cliente");
+  }
 }
 
 // --- MODAL F4: CANCELAR ITEM ---
@@ -664,14 +802,22 @@ async function confirmarVenda(forma, infoDinheiro = null) {
   const snapshotItens = [...listaItens].reverse();
   const snapshotTotal = valorTotal;
   const snapshotEconomia = economiaTotal;
+  const snapshotDescontoClube = descontoClubeTotal;
   const snapshotCliente = { ...clienteAtual };
+  const pctClube = Number(snapshotCliente.desconto_pct || 0);
 
-  const itensPayload = snapshotItens.map((i) => ({
-    codigo_barras: i.produto.codigo_barras,
-    nome: i.produto.nome,
-    preco: parseFloat(i.produto.preco),
-    quantidade: i.quantidade,
-  }));
+  const itensPayload = snapshotItens.map((i) => {
+    const precoItem = parseFloat(i.produto.preco);
+    const subItem = precoItem * i.quantidade;
+    const descClubeItem = pctClube > 0 ? Number((subItem * (pctClube / 100)).toFixed(2)) : 0.0;
+    return {
+      codigo_barras: i.produto.codigo_barras,
+      nome: i.produto.nome,
+      preco: precoItem,
+      quantidade: i.quantidade,
+      desconto: descClubeItem,
+    };
+  });
 
   const resp = await fetch("/api/pdv/finalizar", {
     method: "POST",
@@ -701,6 +847,7 @@ async function confirmarVenda(forma, infoDinheiro = null) {
     itens: snapshotItens,
     total: snapshotTotal,
     economia: snapshotEconomia,
+    descontoClube: snapshotDescontoClube,
     dinheiro: infoDinheiro,
   });
 
@@ -733,6 +880,10 @@ function exibirCupomPosVenda(info) {
     `
     : "";
 
+  const blocoClube = info.descontoClube > 0.009
+    ? `<div class="cupom-linha" style="color:#1e8449;"><span>⭐ Clube ${info.cliente.fidelidade} (-${Number(info.cliente.desconto_pct || 0)}%):</span><strong>-${formatarMoeda(info.descontoClube)}</strong></div>`
+    : "";
+
   const blocoEcon = info.economia > 0.009
     ? `<div class="cupom-linha" style="color:#1e8449;"><strong>VOCÊ ECONOMIZOU:</strong><strong>${formatarMoeda(info.economia)}</strong></div>`
     : "";
@@ -745,10 +896,11 @@ function exibirCupomPosVenda(info) {
     </div>
     <div class="cupom-sep"></div>
     <div>Caixa: ${info.caixa} · Operador: ${usuario.nome} (${usuario.matricula})</div>
-    <div>Cliente: ${info.cliente.nome}${info.cliente.documento ? ` (${info.cliente.documento})` : ""}</div>
+    <div>Cliente: ${info.cliente.nome}${info.cliente.documento ? ` (${info.cliente.documento})` : ""}${Number(info.cliente.desconto_pct || 0) > 0 ? ` · ⭐ ${info.cliente.fidelidade}` : ""}</div>
     <div class="cupom-sep"></div>
     ${linhasItens}
     <div class="cupom-sep"></div>
+    ${blocoClube}
     <div class="cupom-linha" style="font-size:14px;"><strong>TOTAL:</strong><strong>${formatarMoeda(info.total)}</strong></div>
     <div class="cupom-linha"><span>Pagamento:</span><strong>${info.forma}</strong></div>
     ${blocoDin}

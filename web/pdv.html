@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PDV - Frente de Caixa — Markt-Plus</title>
   <link rel="icon" type="image/png" href="/web/assets/favicon.png" />
-  <link rel="stylesheet" href="/web/css/pdv.css?v=6" />
+  <link rel="stylesheet" href="/web/css/pdv.css?v=7" />
 </head>
 <body>
   <!-- CABEÇALHO DO CAIXA -->
@@ -169,15 +169,59 @@
     </div>
   </div>
 
-  <!-- MODAL: F8 CLIENTE / FIDELIDADE -->
+  <!-- MODAL: F8 CLIENTE / FIDELIDADE CLUBE MARKT-PLUS -->
   <div class="modal-bg" id="modal-cliente">
     <div class="modal modal-md">
       <div class="modal-top">
-        <h3>👤 Identificar Cliente / Fidelidade (F8)</h3>
+        <h3>👤 Cliente / Clube Markt-Plus (F8)</h3>
         <button class="btn-x" onclick="fecharModal('modal-cliente')">✕</button>
       </div>
-      <input id="input-busca-cliente" type="text" placeholder="Pesquisar por nome ou CPF..." autocomplete="off" />
-      <div id="lista-clientes-pdv" class="lista-clientes-pdv"></div>
+
+      <!-- BUSCA DE CLIENTE -->
+      <div id="box-busca-cliente">
+        <div style="display:flex; gap:8px; align-items:center; margin-bottom:10px;">
+          <input id="input-busca-cliente" type="text" placeholder="Pesquisar por nome ou CPF/CNPJ..." autocomplete="off" style="margin-bottom:0; flex:1;" />
+          <button type="button" class="btn-novo-clube" onclick="abrirFormNovoClienteClube()">➕ Novo Clube</button>
+        </div>
+        <div id="lista-clientes-pdv" class="lista-clientes-pdv"></div>
+      </div>
+
+      <!-- CADASTRO RÁPIDO NO CLUBE MARKT-PLUS -->
+      <div id="box-cad-cliente" class="box-cad-clube oculto">
+        <div style="font-size:13px; color:#a9dfbf; font-weight:700; margin-bottom:10px;">
+          ⭐ Cadastro Rápido — Clube Markt-Plus (desconto aplicado imediatamente na compra)
+        </div>
+        <label class="lbl-esq" for="cad-cli-doc">CPF ou CNPJ *</label>
+        <input id="cad-cli-doc" type="text" placeholder="Somente números ou 000.000.000-00" autocomplete="off" />
+
+        <label class="lbl-esq" for="cad-cli-nome">Nome Completo *</label>
+        <input id="cad-cli-nome" type="text" placeholder="Ex: Maria da Silva" autocomplete="off" />
+
+        <div class="clube-grid-2">
+          <div>
+            <label class="lbl-esq" for="cad-cli-nivel">Nível do Clube</label>
+            <select id="cad-cli-nivel" class="select-modal" onchange="sincronizarDescontoNivelClube()">
+              <option value="Bronze" selected>🥉 Bronze (3% desc.)</option>
+              <option value="Prata">🥈 Prata (5% desc.)</option>
+              <option value="Ouro">⭐ Ouro (8% desc.)</option>
+            </select>
+          </div>
+          <div>
+            <label class="lbl-esq" for="cad-cli-desc">Desconto (%)</label>
+            <input id="cad-cli-desc" type="number" step="0.5" min="0" max="50" value="3" />
+          </div>
+        </div>
+
+        <label class="lbl-esq" for="cad-cli-tel">Telefone / WhatsApp (opcional)</label>
+        <input id="cad-cli-tel" type="text" placeholder="(61) 99999-0000" autocomplete="off" />
+
+        <div id="cad-cli-erro" style="color:#ff8b80; font-size:12px; min-height:16px; margin-bottom:8px;"></div>
+
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn-verde" style="margin-bottom:0;" onclick="salvarNovoClienteClube()">✅ Cadastrar &amp; Aplicar Desconto</button>
+          <button type="button" class="btn-cinza" style="width:auto; padding:11px 16px;" onclick="voltarBuscaCliente()">Voltar</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -285,6 +329,6 @@
     </div>
   </div>
 
-  <script src="/web/js/pdv.js?v=6"></script>
+  <script src="/web/js/pdv.js?v=8"></script>
 </body>
 </html>

@@ -1,5 +1,7 @@
 import os
 import re
+import json
+import calendar
 import unicodedata
 import datetime
 import uuid
@@ -10,6 +12,84 @@ from dotenv import load_dotenv
 from cryptography.fernet import Fernet
 
 load_dotenv()
+
+RETENCAO_PDV_MESES = 12
+_FUSO_BR = datetime.timezone(datetime.timedelta(hours=-3))
+_MESES_PT = [
+    "", "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+    "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro",
+]
+
+
+def _agora_br() -> datetime.datetime:
+    return datetime.datetime.now(_FUSO_BR)
+
+
+def _subtrair_meses(dt: datetime.datetime, meses: int) -> datetime.datetime:
+    total = (dt.year * 12 + (dt.month - 1)) - int(meses)
+    ano = total // 12
+    mes = (total % 12) + 1
+    dia = min(dt.day, calendar.monthrange(ano, mes)[1])
+    return dt.replace(year=ano, month=mes, day=dia)
+
+
+def _resolver_intervalo_auditoria(
+    modo: str = "ultimos_12m",
+    data_dia: str = "",
+    mes=None,
+    ano=None,
+    data_inicio: str = "",
+    data_fim: str = "",
+    retencao_meses: int = RETENCAO_PDV_MESES,
+):
+    """Resolve filtros Dia / Mes / Ano / Periodo / Ultimos 12m em (dt_ini_iso, dt_fim_iso, descricao)."""
+    m = (modo or "ultimos_12m").strip().lower()
+    agora = _agora_br()
+
+    if m == "todos":
+        return None, None, "Todo o histórico operacional"
+
+    if m == "dia":
+        iso = _parse_data_validade(data_dia) or agora.strftime("%Y-%m-%d")
+        d0 = datetime.date.fromisoformat(iso)
+        d1 = d0 + datetime.timedelta(days=1)
+        ini = f"{d0.isoformat()}T00:00:00-03:00"
+        fim = f"{d1.isoformat()}T00:00:00-03:00"
+        return ini, fim, f"Dia {d0.strftime('%d/%m/%Y')}"
+
+    if m == "mes":
+        a = int(ano) if ano not in (None, "", "Todos") else agora.year
+        ms = int(mes) if mes not in (None, "", "Todos") else agora.month
+        ms = max(1, min(12, ms))
+        d0 = datetime.date(a, ms, 1)
+        d1 = datetime.date(a + 1, 1, 1) if ms == 12 else datetime.date(a, ms + 1, 1)
+        ini = f"{d0.isoformat()}T00:00:00-03:00"
+        fim = f"{d1.isoformat()}T00:00:00-03:00"
+        return ini, fim, f"{_MESES_PT[ms]}/{a}"
+
+    if m == "ano":
+        a = int(ano) if ano not in (None, "", "Todos") else agora.year
+        ini = f"{a}-01-01T00:00:00-03:00"
+        fim = f"{a + 1}-01-01T00:00:00-03:00"
+        return ini, fim, f"Ano {a}"
+
+    if m == "periodo":
+        iso_i = _parse_data_validade(data_inicio)
+        iso_f = _parse_data_validade(data_fim)
+        if not iso_i and not iso_f:
+            return _resolver_intervalo_auditoria("ultimos_12m", retencao_meses=retencao_meses)
+        d0 = datetime.date.fromisoformat(iso_i or iso_f)
+        d1 = datetime.date.fromisoformat(iso_f or iso_i)
+        if d1 < d0:
+            d0, d1 = d1, d0
+        ini = f"{d0.isoformat()}T00:00:00-03:00"
+        fim = f"{(d1 + datetime.timedelta(days=1)).isoformat()}T00:00:00-03:00"
+        return ini, fim, f"{d0.strftime('%d/%m/%Y')} a {d1.strftime('%d/%m/%Y')}"
+
+    # Padrao: ultimos_12m (janela ativa de retencao)
+    corte = _subtrair_meses(agora, retencao_meses).replace(hour=0, minute=0, second=0, microsecond=0)
+    amanha = (agora + datetime.timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return corte.isoformat(), amanha.isoformat(), f"Últimos {retencao_meses} meses (janela ativa)"
 
 
 def _sem_acento(texto: str) -> str:
@@ -86,6 +166,41 @@ def _formatar_datahora(valor) -> str:
     return s
 
 
+def _formatar_hora_hhmm(valor) -> str:
+    if not valor:
+        return ""
+    s = str(valor)
+    m = re.search(r"T(\d{2}:\d{2})", s)
+    if m:
+        return m.group(1)
+    m2 = re.match(r"^(\d{2}:\d{2})", s)
+    return m2.group(1) if m2 else ""
+
+
+def _formatar_minutos_hm(minutos, com_sinal: bool = False) -> str:
+    m = int(round(float(minutos or 0)))
+    sinal = ""
+    if com_sinal:
+        sinal = "+" if m > 0 else ("-" if m < 0 else "")
+    elif m < 0:
+        sinal = "-"
+    ab = abs(m)
+    return f"{sinal}{ab // 60}h{ab % 60:02d}"
+
+
+def _parse_iso_dt_local(valor) -> datetime.datetime | None:
+    if not valor:
+        return None
+    s = re.sub(r"\[.*?\]$", "", str(valor).strip())
+    try:
+        dt = datetime.datetime.fromisoformat(s)
+        if dt.tzinfo is not None:
+            dt = dt.astimezone().replace(tzinfo=None)
+        return dt
+    except Exception:
+        return None
+
+
 def _formatar_duracao_segundos(segundos) -> str:
     seg = int(max(0, round(float(segundos or 0))))
     if seg < 60:
@@ -131,7 +246,7 @@ class ConexaoNeo4j:
             self.driver.verify_connectivity()
             print(f"!!! Banco de Dados NEO4J Conectado (database='{self.database}') !!!")
         except Exception as e:
-            print(f"Erro ao conectar ao Neo4j: {e}")
+            print(f"Banco Neo4j não localizado: {e}")
             self.driver = None
 
     def fechar(self):
@@ -151,7 +266,7 @@ class ConexaoNeo4j:
                 return None
 
     # ==========================================
-    # SEGURANCA (HASH DE SENHA E CRIPTOGRAFIA CPF)
+    # SEGURANCA (HASH DE SENHA E CRIPTOGRAFIA DO CPF)
     # ==========================================
 
     def limpar_cpf(self, cpf):
@@ -202,7 +317,7 @@ class ConexaoNeo4j:
         return secrets.compare_digest(hash_novo, hash_original)
 
     # ==========================================
-    # SETUP INICIAL (IDEMPOTENTE)
+    # SETUP INICIAL 
     # ==========================================
 
     def setup_inicial(self):
@@ -233,7 +348,8 @@ class ConexaoNeo4j:
             c.PermissaoFornecedores = true,
             c.PermissaoVendas = true,
             c.PermissaoLiberacoes = true,
-            c.PermissaoPDV = true
+            c.PermissaoPDV = false,
+            c.PermissaoBuscaAvancada = true
         MERGE (crgs)-[:TEM_CARGO]->(c)
 
         MERGE (dfun:DiretorioFuncionarioS {Name: 'DiretorioFuncionarioS'})
@@ -267,7 +383,7 @@ class ConexaoNeo4j:
         self.executar_query(query_setup, {"senha_hash": senha_admin_hash})
 
     # ==========================================
-    # MODULO DE RH E USUARIOS (Never Delete Nodes)
+    # MODULO DE RH E USUARIOS 
     # ==========================================
 
     def buscar_funcionario_por_cpf(self, cpf):
@@ -296,6 +412,14 @@ class ConexaoNeo4j:
         email="",
         telefone="",
         supervisor_id="",
+        carga_horaria_diaria_min=None,
+        horario_entrada_previsto="",
+        genero="",
+        estado_civil="",
+        naturalidade="",
+        data_nascimento="",
+        permissoes=None,
+        restaurar_permissoes_cargo=False,
     ):
         """
         Cria um novo Funcionario + Pessoa (com CPF unico e senha PBKDF2) ou atualiza dados.
@@ -318,8 +442,14 @@ class ConexaoNeo4j:
         eh_gerente = "gerente" in cargo_lower or eh_admin
         eh_rh = ("gerente" in cargo_lower and "rh" in cargo_lower) or eh_admin
         eh_estoque = "estoqu" in cargo_lower or eh_admin
-        eh_pdv = "operador" in cargo_lower or "supervisor" in cargo_lower or eh_admin
+        eh_pdv = "operador" in cargo_lower
         eh_lib = eh_gerente or "supervisor" in cargo_lower
+        carga_default = 360 if eh_pdv else 480
+        carga_min_param = int(carga_horaria_diaria_min) if carga_horaria_diaria_min not in (None, "") else None
+        h_prev_param = (horario_entrada_previsto or "").strip()
+        if h_prev_param and not re.match(r"^\d{2}:\d{2}$", h_prev_param):
+            h_prev_param = ""
+        dn_iso = _parse_data_validade(data_nascimento) if data_nascimento else None
 
         query = """
         MATCH (emp:Empresa {EmpresaID: 'MATRIZ'})
@@ -347,12 +477,16 @@ class ConexaoNeo4j:
             f.Email = CASE WHEN $email <> '' THEN $email ELSE toLower(replace($matricula, ' ', '')) + '@markt-plus.com.br' END,
             f.Telefone = $telefone,
             f.DataAdmissao = date(),
-            f.SenhaHash = coalesce($senha_hash, '')
+            f.SenhaHash = coalesce($senha_hash, ''),
+            f.CargaHorariaDiariaMin = toInteger(coalesce($carga_min, $carga_default)),
+            f.HorarioEntradaPrevisto = CASE WHEN $h_prev <> '' THEN $h_prev ELSE '08:00' END
         ON MATCH SET
             f.Matricula = $matricula,
             f.Email = CASE WHEN $email <> '' THEN $email ELSE f.Email END,
             f.Telefone = CASE WHEN $telefone <> '' THEN $telefone ELSE f.Telefone END,
-            f.SenhaHash = CASE WHEN $senha_hash IS NOT NULL THEN $senha_hash ELSE f.SenhaHash END
+            f.SenhaHash = CASE WHEN $senha_hash IS NOT NULL THEN $senha_hash ELSE f.SenhaHash END,
+            f.CargaHorariaDiariaMin = CASE WHEN $carga_min IS NOT NULL THEN toInteger($carga_min) ELSE coalesce(f.CargaHorariaDiariaMin, toInteger($carga_default)) END,
+            f.HorarioEntradaPrevisto = CASE WHEN $h_prev <> '' THEN $h_prev ELSE coalesce(f.HorarioEntradaPrevisto, '08:00') END
 
         WITH f, c, emp, fati
         OPTIONAL MATCH (f)-[:TEM_PESSOA]->(pes_ex:Pessoa)
@@ -362,6 +496,10 @@ class ConexaoNeo4j:
                 PrimeiroNome: $primeiro,
                 Sobrenome: $sobrenome,
                 NomeCompleto: $nome,
+                DataNascimento: CASE WHEN $dn_iso IS NOT NULL THEN date($dn_iso) ELSE null END,
+                Genero: CASE WHEN $genero <> '' THEN $genero ELSE null END,
+                EstadoCivil: CASE WHEN $estado_civil <> '' THEN $estado_civil ELSE null END,
+                Naturalidade: CASE WHEN $naturalidade <> '' THEN $naturalidade ELSE null END,
                 CPFHash: $cpf_hash,
                 CPFCriptografado: $cpf_cript
             })
@@ -370,7 +508,11 @@ class ConexaoNeo4j:
         FOREACH (_ IN CASE WHEN pes_ex IS NOT NULL THEN [1] ELSE [] END |
             SET pes_ex.PrimeiroNome = $primeiro,
                 pes_ex.Sobrenome = $sobrenome,
-                pes_ex.NomeCompleto = $nome
+                pes_ex.NomeCompleto = $nome,
+                pes_ex.DataNascimento = CASE WHEN $dn_iso IS NOT NULL THEN date($dn_iso) ELSE pes_ex.DataNascimento END,
+                pes_ex.Genero = CASE WHEN $genero <> '' THEN $genero ELSE pes_ex.Genero END,
+                pes_ex.EstadoCivil = CASE WHEN $estado_civil <> '' THEN $estado_civil ELSE pes_ex.EstadoCivil END,
+                pes_ex.Naturalidade = CASE WHEN $naturalidade <> '' THEN $naturalidade ELSE pes_ex.Naturalidade END
         )
 
         WITH f, c, emp, fati
@@ -412,7 +554,7 @@ class ConexaoNeo4j:
         )
         RETURN f.Matricula AS matricula
         """
-        return self.executar_query(query, {
+        res = self.executar_query(query, {
             "termo_busca": termo_busca,
             "matricula": matricula,
             "nome": nome.strip(),
@@ -433,7 +575,68 @@ class ConexaoNeo4j:
             "perm_gerente": eh_gerente,
             "perm_lib": eh_lib,
             "perm_pdv": eh_pdv,
+            "carga_min": carga_min_param,
+            "carga_default": carga_default,
+            "h_prev": h_prev_param,
+            "dn_iso": dn_iso,
+            "genero": (genero or "").strip(),
+            "estado_civil": (estado_civil or "").strip(),
+            "naturalidade": (naturalidade or "").strip(),
         })
+        if res and (restaurar_permissoes_cargo or isinstance(permissoes, dict)):
+            self.atualizar_permissoes_funcionario(
+                matricula,
+                permissoes=permissoes,
+                restaurar_padrao_cargo=bool(restaurar_permissoes_cargo),
+            )
+        return res
+
+    def atualizar_permissoes_funcionario(self, matricula, permissoes=None, restaurar_padrao_cargo=False):
+        """Grava apenas excecoes individuais (override) no no (:Funcionario); igual ao Cargo fica null (heranca pura)."""
+        if restaurar_padrao_cargo or not isinstance(permissoes, dict):
+            self.executar_query(
+                """
+                MATCH (f:Funcionario {Matricula: $mat})
+                SET f.PermissaoEstoque = null,
+                    f.PermissaoCompras = null,
+                    f.PermissaoRH = null,
+                    f.PermissaoFornecedores = null,
+                    f.PermissaoVendas = null,
+                    f.PermissaoLiberacoes = null,
+                    f.PermissaoBuscaAvancada = null
+                """,
+                {"mat": matricula},
+            )
+            return
+
+        def _opt_bool(chave):
+            if chave not in permissoes or permissoes[chave] is None:
+                return None
+            return bool(permissoes[chave])
+
+        self.executar_query(
+            """
+            MATCH (f:Funcionario {Matricula: $mat})
+            OPTIONAL MATCH (c:Cargo)-[:CARGO_ATIVO]->(f)
+            SET f.PermissaoEstoque = CASE WHEN $est IS NULL OR $est = coalesce(c.PermissaoEstoque, false) THEN null ELSE $est END,
+                f.PermissaoCompras = CASE WHEN $comp IS NULL OR $comp = coalesce(c.PermissaoCompras, false) THEN null ELSE $comp END,
+                f.PermissaoRH = CASE WHEN $rh IS NULL OR $rh = coalesce(c.PermissaoRH, false) THEN null ELSE $rh END,
+                f.PermissaoFornecedores = CASE WHEN $forn IS NULL OR $forn = coalesce(c.PermissaoFornecedores, false) THEN null ELSE $forn END,
+                f.PermissaoVendas = CASE WHEN $vnd IS NULL OR $vnd = coalesce(c.PermissaoVendas, false) THEN null ELSE $vnd END,
+                f.PermissaoLiberacoes = CASE WHEN $lib IS NULL OR $lib = coalesce(c.PermissaoLiberacoes, false) THEN null ELSE $lib END,
+                f.PermissaoBuscaAvancada = CASE WHEN $mer IS NULL OR $mer = coalesce(c.PermissaoBuscaAvancada, false) THEN null ELSE $mer END
+            """,
+            {
+                "mat": matricula,
+                "est": _opt_bool("estoque"),
+                "comp": _opt_bool("compras"),
+                "rh": _opt_bool("rh"),
+                "forn": _opt_bool("fornecedores"),
+                "vnd": _opt_bool("vendas"),
+                "lib": _opt_bool("liberacoes"),
+                "mer": _opt_bool("merito"),
+            },
+        )
 
     def resetar_senha_funcionario(self, matricula, nova_senha):
         nova_senha_hash = self.gerar_hash_senha(nova_senha)
@@ -454,13 +657,14 @@ class ConexaoNeo4j:
                f.SenhaHash AS senha,
                coalesce(c.NomeCargo, '') AS cargo,
                pes.CPFCriptografado AS cpf_criptografado,
-               c.PermissaoEstoque AS perm_estoque,
-               c.PermissaoCompras AS perm_compras,
-               c.PermissaoRH AS perm_rh,
-               c.PermissaoFornecedores AS perm_fornecedores,
-               c.PermissaoVendas AS perm_vendas,
-               c.PermissaoLiberacoes AS perm_liberacoes,
-               c.PermissaoPDV AS perm_pdv
+               coalesce(f.PermissaoEstoque, c.PermissaoEstoque, false) AS perm_estoque,
+               coalesce(f.PermissaoCompras, c.PermissaoCompras, false) AS perm_compras,
+               coalesce(f.PermissaoRH, c.PermissaoRH, false) AS perm_rh,
+               coalesce(f.PermissaoFornecedores, c.PermissaoFornecedores, false) AS perm_fornecedores,
+               coalesce(f.PermissaoVendas, c.PermissaoVendas, false) AS perm_vendas,
+               coalesce(f.PermissaoLiberacoes, c.PermissaoLiberacoes, false) AS perm_liberacoes,
+               coalesce(c.PermissaoPDV, false) AS perm_pdv,
+               coalesce(f.PermissaoBuscaAvancada, c.PermissaoBuscaAvancada, false) AS perm_merito
         """
         resultado = self.executar_query(query, {"matricula": matricula})
         return resultado[0] if resultado else None
@@ -494,7 +698,7 @@ class ConexaoNeo4j:
         query = """
         MATCH (:FuncionarioAtivO)-[:IS_FUNCIONARIO_ATIVO]->(f:Funcionario)-[:TEM_PESSOA]->(pes:Pessoa)
         MATCH (c:Cargo)-[:CARGO_ATIVO]->(f)
-        WHERE c.PermissaoLiberacoes = true
+        WHERE coalesce(f.PermissaoLiberacoes, c.PermissaoLiberacoes, false) = true
            OR toLower(c.NomeCargo) CONTAINS 'administrador'
            OR toLower(c.NomeCargo) CONTAINS 'gerente'
            OR toLower(c.NomeCargo) CONTAINS 'supervisor'
@@ -539,7 +743,7 @@ class ConexaoNeo4j:
         return None
 
     # ==========================================
-    # MODULO DE ESTOQUE E PRODUTOS (Isotopos + Colecoes de Estado)
+    # MODULO DE ESTOQUE E PRODUTOS 
     # ==========================================
 
     def _cypher_sincronizar_estado_produto(self) -> str:
@@ -702,6 +906,7 @@ class ConexaoNeo4j:
         data_fabricacao="",
         preco_compra_lote=None,
         preco_venda_lote=None,
+        matricula_usuario="",
     ):
         """Cadastra Produto + Isotopos (NivelEstoque/Pedido/Reposicao) + Fabricante + Fornecedor + Lote Inteligente + Estados."""
         setor_norm = _normalizar_nome_setor(setor)
@@ -784,6 +989,8 @@ class ConexaoNeo4j:
         ON MATCH SET nr.EstoqueMinimo = toInteger($estoque_minimo), nr.UltimaAtualizacao = datetime()
         MERGE (p)-[:TEM_NIVEL_REPOSICAO]->(nr)
 
+        WITH p, la, le, lv, ne, nr
+        OPTIONAL MATCH (f_autor:Funcionario {{Matricula: $matricula_usuario}})
         FOREACH (_ IN CASE WHEN $criar_lote THEN [1] ELSE [] END |
             CREATE (l:Lote {{
                 LoteID: $novo_lid,
@@ -807,6 +1014,9 @@ class ConexaoNeo4j:
             )
             FOREACH (__ IN CASE WHEN $status_lote = 'Vencido' THEN [1] ELSE [] END |
                 CREATE (lv)-[:IS_LOTE_VENCIDO {{Desde: datetime()}}]->(l)
+            )
+            FOREACH (__ IN CASE WHEN f_autor IS NOT NULL THEN [1] ELSE [] END |
+                CREATE (l)-[:LOTE_CADASTRADO_POR {{DataHora: datetime()}}]->(f_autor)
             )
         )
         {self._cypher_sincronizar_estado_produto()}
@@ -835,6 +1045,7 @@ class ConexaoNeo4j:
             "novo_fid": novo_fid,
             "novo_lid": novo_lid,
             "num_lote": num_lote,
+            "matricula_usuario": (matricula_usuario or "").strip(),
         })
 
     def adicionar_lote_produto(
@@ -846,6 +1057,7 @@ class ConexaoNeo4j:
         data_validade="",
         preco_compra=None,
         preco_venda=None,
+        matricula_usuario="",
     ):
         """Adiciona um novo no (:Lote) com PrecoCompra/PrecoVenda e Estado, soma ao NivelEstoque com trava APOC."""
         qtd = int(quantidade or 0)
@@ -892,6 +1104,11 @@ class ConexaoNeo4j:
         FOREACH (_ IN CASE WHEN $status_lote = 'Vencido' THEN [1] ELSE [] END |
             CREATE (lv)-[:IS_LOTE_VENCIDO {{Desde: datetime()}}]->(l)
         )
+        WITH p, ne, nr, l
+        OPTIONAL MATCH (f_autor:Funcionario {{Matricula: $matricula_usuario}})
+        FOREACH (_ IN CASE WHEN f_autor IS NOT NULL THEN [1] ELSE [] END |
+            CREATE (l)-[:LOTE_CADASTRADO_POR {{DataHora: datetime()}}]->(f_autor)
+        )
         {self._cypher_sincronizar_estado_produto()}
         RETURN $novo_lid AS lote_id, $num_lote AS numero_lote, ne.Quantidade AS novo_estoque
         """
@@ -905,6 +1122,7 @@ class ConexaoNeo4j:
             "pc": pc,
             "pv": pv,
             "status_lote": status_lote,
+            "matricula_usuario": (matricula_usuario or "").strip(),
         })
         if not res:
             return {"erro": "Produto não encontrado no grafo."}
@@ -1028,11 +1246,17 @@ class ConexaoNeo4j:
             OPTIONAL MATCH (st)-[]->(l)
             WHERE st:LoteAtivO OR st:LoteEmPromocaO OR st:LoteEsgotadO OR st:LoteVencidO
             OPTIONAL MATCH (po:PedidoCompra)-[:GEROU_LOTE]->(l)
-            WITH p, l, coalesce(head(labels(st)), 'LoteAtivO') AS estado_grafo, coalesce(po.PONumber, '') AS po_origem
+            OPTIONAL MATCH (l)-[r_aut:LOTE_CADASTRADO_POR]->(f_aut:Funcionario)-[:TEM_PESSOA]->(p_aut:Pessoa)
+            WITH p, l,
+                 coalesce(head(labels(st)), 'LoteAtivO') AS estado_grafo,
+                 coalesce(po.PONumber, '') AS po_origem,
+                 coalesce(p_aut.NomeCompleto, '') AS cadastrado_por,
+                 coalesce(f_aut.Matricula, '') AS cadastrado_por_matricula,
+                 toString(r_aut.DataHora) AS cadastrado_em
             OPTIONAL MATCH (l)-[:TEVE_PROMOCAO]->(pr:PromocaoLote)
-            WITH p, l, estado_grafo, po_origem, pr
+            WITH p, l, estado_grafo, po_origem, cadastrado_por, cadastrado_por_matricula, cadastrado_em, pr
             ORDER BY pr.DataInicio ASC
-            WITH p, l, estado_grafo, po_origem,
+            WITH p, l, estado_grafo, po_origem, cadastrado_por, cadastrado_por_matricula, cadastrado_em,
                  collect(CASE WHEN pr IS NOT NULL THEN {
                      promocao_id: pr.PromocaoID,
                      preco_promocional: pr.PrecoPromocional,
@@ -1056,6 +1280,9 @@ class ConexaoNeo4j:
                    l.StatusLote AS status,
                    estado_grafo AS estado_grafo,
                    po_origem AS po_origem,
+                   cadastrado_por AS cadastrado_por,
+                   cadastrado_por_matricula AS cadastrado_por_matricula,
+                   cadastrado_em AS cadastrado_em,
                    CASE WHEN l.DataEntrada IS NOT NULL
                         THEN duration.inSeconds(l.DataEntrada, coalesce(l.DataEsgotamento, datetime())).seconds
                         ELSE 0 END AS tempo_estoque_seg,
@@ -1065,7 +1292,7 @@ class ConexaoNeo4j:
             {"codigo": codigo_barras},
         ) or []
 
-        # Vendas agregadas por lote (query separada para evitar produto cartesiano com promocoes)
+        # Vendas agregadas por lote 
         vendas_rows = self.executar_query(
             """
             MATCH (:Produto {CodigoBarras: $codigo})-[:TEM_LOTE]->(l:Lote)
@@ -1084,6 +1311,7 @@ class ConexaoNeo4j:
             lt["data_validade"] = _formatar_data_br(lt.get("data_validade"))
             lt["data_entrada"] = _formatar_datahora(lt.get("data_entrada"))
             lt["data_esgotamento"] = _formatar_datahora(lt.get("data_esgotamento"))
+            lt["cadastrado_em"] = _formatar_datahora(lt.get("cadastrado_em"))
             lt["preco_compra"] = round(float(lt.get("preco_compra") or 0.0), 2)
             lt["preco_venda"] = round(float(lt.get("preco_venda") or 0.0), 2)
 
@@ -1288,10 +1516,126 @@ class ConexaoNeo4j:
             RETURN cli.ClienteID AS id,
                    cli.NomeCliente AS nome,
                    coalesce(cli.Documento, '') AS documento,
-                   coalesce(cli.NivelFidelidade, 'Padrao') AS fidelidade
+                   coalesce(cli.NivelFidelidade, 'Padrao') AS fidelidade,
+                   toFloat(coalesce(
+                       cli.DescontoPercentual,
+                       CASE cli.NivelFidelidade
+                           WHEN 'Ouro' THEN 8.0
+                           WHEN 'Prata' THEN 5.0
+                           WHEN 'Bronze' THEN 3.0
+                           ELSE 0.0
+                       END
+                   )) AS desconto_pct,
+                   coalesce(cli.Telefone, '') AS telefone
             ORDER BY (CASE WHEN cli.ClienteID = 'CLI-000' THEN 0 ELSE 1 END), cli.NomeCliente ASC
         """) or []
         return {"caixas": caixas, "clientes": clientes}
+
+    def cadastrar_cliente_clube(self, nome, documento, nivel_fidelidade="Bronze", desconto_pct=None, telefone="", email=""):
+        """Cadastra novo (:Cliente) no Clube Markt-Plus com validacao de CPF, verificacao de duplicidade e desconto."""
+        nome_limpo = (nome or "").strip()
+        if not nome_limpo:
+            return {"erro": "Informe o nome completo do cliente."}
+
+        doc_digitos = re.sub(r"\D", "", (documento or "").strip())
+        if len(doc_digitos) == 11:
+            if not self.validar_cpf(doc_digitos):
+                return {"erro": f"O CPF '{documento}' não é válido. Verifique os 11 dígitos."}
+            tipo_cli = "PF"
+            doc_gravar = doc_digitos
+        elif len(doc_digitos) == 14:
+            tipo_cli = "PJ"
+            doc_gravar = f"{doc_digitos[:2]}.{doc_digitos[2:5]}.{doc_digitos[5:8]}/{doc_digitos[8:12]}-{doc_digitos[12:]}"
+        else:
+            return {"erro": "Informe um CPF (11 dígitos) ou CNPJ (14 dígitos) válido."}
+
+        # Verifica duplicidade por digitos normalizados
+        existentes = self.executar_query(
+            """
+            MATCH (:ClienteS)-[:TEM_CLIENTE]->(cli:Cliente)
+            WHERE cli.Documento IS NOT NULL AND cli.Documento <> ''
+            RETURN cli.ClienteID AS id, cli.NomeCliente AS nome, cli.Documento AS documento,
+                   coalesce(cli.NivelFidelidade, 'Padrao') AS fidelidade,
+                   toFloat(coalesce(cli.DescontoPercentual, 0.0)) AS desconto_pct
+            """
+        ) or []
+        for ex in existentes:
+            if re.sub(r"\D", "", ex.get("documento") or "") == doc_digitos:
+                return {"erro": f"Este CPF/CNPJ já está cadastrado no Clube para {ex['nome']} ({ex['fidelidade']} · {ex['desconto_pct']:.0f}% desc.).", "cliente_existente": ex}
+
+        nivel = (nivel_fidelidade or "Bronze").strip()
+        if nivel not in ("Bronze", "Prata", "Ouro", "Padrao"):
+            nivel = "Bronze"
+        mapa_desc = {"Padrao": 0.0, "Bronze": 3.0, "Prata": 5.0, "Ouro": 8.0}
+        desc_val = float(desconto_pct) if desconto_pct not in (None, "") else mapa_desc[nivel]
+        desc_val = max(0.0, min(50.0, round(desc_val, 2)))
+
+        novo_cid = f"CLI-{str(uuid.uuid4())[:6].upper()}"
+        res = self.executar_query(
+            """
+            MATCH (clis:ClienteS {Name: 'ClienteS'})
+            CREATE (cli:Cliente {
+                ClienteID: $cid,
+                NomeCliente: $nome,
+                TipoCliente: $tipo,
+                Documento: $doc,
+                NivelFidelidade: $nivel,
+                DescontoPercentual: toFloat($desc),
+                Telefone: $tel,
+                Email: $email,
+                DataCadastro: date()
+            })
+            CREATE (clis)-[:TEM_CLIENTE]->(cli)
+            RETURN cli.ClienteID AS id,
+                   cli.NomeCliente AS nome,
+                   cli.Documento AS documento,
+                   cli.NivelFidelidade AS fidelidade,
+                   cli.DescontoPercentual AS desconto_pct,
+                   coalesce(cli.Telefone, '') AS telefone
+            """,
+            {
+                "cid": novo_cid,
+                "nome": nome_limpo,
+                "tipo": tipo_cli,
+                "doc": doc_gravar,
+                "nivel": nivel,
+                "desc": desc_val,
+                "tel": (telefone or "").strip(),
+                "email": (email or "").strip(),
+            },
+        )
+        if not res:
+            return {"erro": "Falha ao gravar Cliente Clube no Neo4j."}
+        return res[0]
+
+    def verificar_permissao_pdv(self, matricula_operador):
+        """
+        Segregacao de Funcoes no PDV:
+        Somente funcionarios ATIVOS cujo Cargo possui PermissaoPDV = true e PermissaoLiberacoes = false
+        (Operador de Caixa) podem registrar vendas. Supervisores/Gerentes/Admin nao realizam vendas.
+        """
+        res = self.executar_query(
+            """
+            MATCH (:FuncionarioAtivO)-[:IS_FUNCIONARIO_ATIVO]->(f:Funcionario {Matricula: $mat})
+            OPTIONAL MATCH (c:Cargo)-[:CARGO_ATIVO]->(f)
+            RETURN coalesce(c.NomeCargo, '') AS cargo,
+                   coalesce(c.PermissaoPDV, false) AS perm_pdv,
+                   coalesce(c.PermissaoLiberacoes, false) AS perm_lib
+            """,
+            {"mat": (matricula_operador or "").strip()},
+        )
+        if not res:
+            return False, "", "Funcionário inativo ou matrícula não localizada para operar o PDV."
+        row = res[0]
+        cargo = row["cargo"] or "Sem Cargo"
+        if not row["perm_pdv"] or row["perm_lib"]:
+            return (
+                False,
+                cargo,
+                f"Segregação de funções: o cargo '{cargo}' não tem permissão para realizar vendas no PDV. "
+                "Somente Operadores de Caixa podem registrar vendas (supervisores/gerentes atuam em liberações e gestão).",
+            )
+        return True, cargo, ""
 
     def registrar_venda(self, matricula_operador, forma_pagamento, total, lista_itens, num_caixa="Caixa 01", cliente_id="CLI-000"):
         """
@@ -1307,15 +1651,18 @@ class ConexaoNeo4j:
         for item in lista_itens:
             cod = item["codigo_barras"]
             qtd_it = int(item.get("quantidade") or 1)
+            desc_it = float(item.get("desconto") or 0.0)
             if cod in resumo:
                 resumo[cod]["quantidade"] += qtd_it
+                resumo[cod]["desconto"] = round(resumo[cod]["desconto"] + desc_it, 2)
             else:
-                resumo[cod] = {"codigo_barras": cod, "preco": float(item["preco"]), "quantidade": qtd_it}
+                resumo[cod] = {"codigo_barras": cod, "preco": float(item["preco"]), "quantidade": qtd_it, "desconto": round(desc_it, 2)}
 
         itens_cypher = []
         for seq, it in enumerate(resumo.values(), 1):
             it["seq"] = seq
-            it["subtotal"] = round(it["quantidade"] * it["preco"], 2)
+            bruto_it = round(it["quantidade"] * it["preco"], 2)
+            it["subtotal"] = round(max(0.0, bruto_it - it["desconto"]), 2)
             itens_cypher.append(it)
 
         query = f"""
@@ -1357,7 +1704,7 @@ class ConexaoNeo4j:
             ItemSeq: toInteger(item.seq),
             Quantidade: toInteger(item.quantidade),
             PrecoUnitario: toFloat(item.preco),
-            Desconto: 0.0,
+            Desconto: toFloat(coalesce(item.desconto, 0.0)),
             Subtotal: toFloat(item.subtotal)
         }}]->(p)
         SET ne.Quantidade = ne.Quantidade - toInteger(item.quantidade),
@@ -1666,8 +2013,8 @@ class ConexaoNeo4j:
                     r["proximo_nivel"] = "L3"
                     r["proxima_etapa"] = "L1 ✓ L2 ✓ · Aguardando aprovação final L3"
             elif est == "ApprovedPoS":
-                r["proximo_nivel"] = "COMPRADOR"
-                r["proxima_etapa"] = "Aprovado · Aguardando Comprador submeter"
+                r["proximo_nivel"] = "GERENTE_COMPRAS"
+                r["proxima_etapa"] = "Aprovado · Aguardando Gerente de Compras submeter ao fornecedor"
             elif est == "SubmittedPoS":
                 if not tem_wh:
                     r["proximo_nivel"] = "RECEBIMENTO"
@@ -1982,8 +2329,8 @@ class ConexaoNeo4j:
         if acao == "submeter":
             if estado != "ApprovedPoS":
                 return {"erro": "Somente POs em ApprovedPoS podem ser submetidos ao fornecedor."}
-            if nome_cargo not in ("Comprador", "Gerente de Compras", "Gerente Geral", "Administrador"):
-                return {"erro": f"Somente Comprador ou Gerência pode submeter POs ao fornecedor (seu cargo: {nome_cargo})."}
+            if nome_cargo not in ("Gerente de Compras", "Gerente Geral", "Administrador"):
+                return {"erro": f"Somente Gerente de Compras ou Gerência Geral pode submeter POs ao fornecedor (seu cargo: {nome_cargo})."}
             self.executar_query(
                 """
                 MATCH (apo:ApprovedPoS)-[r:IS_APPROVED_PO_STATE]->(po:PedidoCompra {PONumber: $po})
@@ -2036,7 +2383,7 @@ class ConexaoNeo4j:
                 MATCH (f:Funcionario {{Matricula: $mat}})
                 MATCH (la:LoteAtivO {{Status: 'Ativo'}})
                 CREATE (po)-[:HAS_WAREHOUSE_DELIVERY {{DataHora: datetime(), Comentario: 'Entrega conferida e incorporada ao estoque', Origem: 'ui'}}]->(f)
-                WITH po, la
+                WITH po, la, f
                 MATCH (po)-[it:TEM_ITEM_PO]->(p:Produto)
                 MATCH (p)-[:TEM_NIVEL_ESTOQUE]->(ne:NivelEstoque)
                 MATCH (p)-[:TEM_NIVEL_PEDIDO]->(np:NivelPedido)
@@ -2047,7 +2394,7 @@ class ConexaoNeo4j:
                     np.QuantidadeEmPedido = CASE WHEN np.QuantidadeEmPedido >= it.QuantidadePedida
                                                  THEN np.QuantidadeEmPedido - it.QuantidadePedida ELSE 0 END,
                     np.UltimaAtualizacao = datetime()
-                WITH po, la, it, p, ne, np, nr, $lotes_map[p.CodigoBarras] AS lm
+                WITH po, la, f, it, p, ne, np, nr, $lotes_map[p.CodigoBarras] AS lm
                 CREATE (l:Lote {{
                     LoteID: 'LOT-' + $po + '-' + toString(it.ItemSeq),
                     NumeroLote: coalesce(lm.numero_lote, $lote_prefix + '-' + toString(it.ItemSeq)),
@@ -2064,6 +2411,7 @@ class ConexaoNeo4j:
                 CREATE (p)-[:TEM_LOTE]->(l)
                 CREATE (po)-[:GEROU_LOTE]->(l)
                 CREATE (la)-[:IS_LOTE_ATIVO {{Desde: datetime()}}]->(l)
+                CREATE (l)-[:LOTE_CADASTRADO_POR {{DataHora: datetime()}}]->(f)
                 {self._cypher_sincronizar_estado_produto()}
                 """,
                 {"po": po_number, "mat": matricula_usuario, "lote_prefix": lote_prefix, "val_padrao": val_padrao, "lotes_map": lotes_map},
@@ -2129,8 +2477,8 @@ class ConexaoNeo4j:
             """,
             {"mat": matricula_usuario},
         )
-        if not verif or verif[0]["cargo"] not in ("Administrador", "Gerente Geral"):
-            return {"erro": "Somente Administrador ou Gerente Geral (L3) pode alterar a política de faixas de aprovação."}
+        if not verif or verif[0]["cargo"] not in ("Administrador", "Gerente Geral", "Gerente de Compras"):
+            return {"erro": "Acesso negado: somente Gerente Geral, Gerente de Compras (ou Administrador) pode alterar a política de faixas L1/L2/L3."}
 
         atuais = self.obter_faixas_aprovacao()
         l1_ant = atuais.get("L1", {}).get("limite", 5000.0)
@@ -2367,31 +2715,58 @@ class ConexaoNeo4j:
             "num_lote": num_lote,
         })
 
-    def listar_historico_vendas(self, termo_busca="", filtro_caixa="Todos", filtro_pagamento="Todos", filtro_estado="Todos"):
+    def listar_historico_vendas(
+        self,
+        termo_busca="",
+        filtro_caixa="Todos",
+        filtro_pagamento="Todos",
+        filtro_estado="Todos",
+        modo_periodo="ultimos_12m",
+        data_dia="",
+        mes=None,
+        ano=None,
+        data_inicio="",
+        data_fim="",
+    ):
         pg_norm = "Todos" if (not filtro_pagamento or filtro_pagamento == "Todos") else _normalizar_forma_pagamento(filtro_pagamento)
+        dt_ini, dt_fim, _ = _resolver_intervalo_auditoria(
+            modo=modo_periodo,
+            data_dia=data_dia,
+            mes=mes,
+            ano=ano,
+            data_inicio=data_inicio,
+            data_fim=data_fim,
+        )
         query = """
         MATCH (st)-[]->(v:Venda)-[:REALIZADA_POR]->(f:Funcionario)-[:TEM_PESSOA]->(pes:Pessoa)
-        WHERE st:VendaConcluidA OR st:VendaCanceladA
+        WHERE (st:VendaConcluidA OR st:VendaCanceladA)
+          AND ($dt_ini IS NULL OR v.DataHora >= datetime($dt_ini))
+          AND ($dt_fim IS NULL OR v.DataHora < datetime($dt_fim))
         MATCH (v)-[:NO_CAIXA]->(cx:Caixa)
         MATCH (v)-[:PAGO_COM]->(pg:FormaPagamento)
         OPTIONAL MATCH (v)-[:VENDA_PARA_CLIENTE]->(cli:Cliente)
-        WITH v, head(labels(st)) AS estado, pes, cx, pg, cli
+        WITH v,
+             head(collect(DISTINCT head(labels(st)))) AS estado,
+             head(collect(DISTINCT pes.NomeCompleto)) AS operador,
+             head(collect(DISTINCT cx.NomeCaixa)) AS caixa,
+             head(collect(DISTINCT pg.NomeFormaPagamento)) AS pagamento,
+             head(collect(DISTINCT cli.NomeCliente)) AS nome_cli
         WHERE (
             toLower(v.Cupom) CONTAINS toLower($busca)
-            OR toLower(pes.NomeCompleto) CONTAINS toLower($busca)
-            OR toLower(coalesce(cli.NomeCliente, '')) CONTAINS toLower($busca)
+            OR toLower(coalesce(operador, '')) CONTAINS toLower($busca)
+            OR toLower(coalesce(nome_cli, '')) CONTAINS toLower($busca)
         )
-          AND ($caixa = 'Todos' OR cx.NomeCaixa = $caixa)
-          AND ($pagamento = 'Todos' OR pg.NomeFormaPagamento = $pagamento)
+          AND ($caixa = 'Todos' OR caixa = $caixa)
+          AND ($pagamento = 'Todos' OR pagamento = $pagamento)
           AND ($estado = 'Todos' OR estado = $estado)
         RETURN v.VendaID AS venda_id,
                v.Cupom AS cupom,
                v.DataHora AS data,
                v.Total AS total,
-               pg.NomeFormaPagamento AS pagamento,
-               pes.NomeCompleto AS operador,
-               cx.NomeCaixa AS caixa,
-               coalesce(cli.NomeCliente, 'Consumidor Final') AS cliente,
+               pagamento AS pagamento,
+               operador AS operador,
+               caixa AS caixa,
+               coalesce(nome_cli, 'Consumidor Final') AS cliente,
                estado AS estado_grafo
         ORDER BY v.DataHora DESC
         """
@@ -2400,12 +2775,30 @@ class ConexaoNeo4j:
             "caixa": filtro_caixa or "Todos",
             "pagamento": pg_norm,
             "estado": filtro_estado or "Todos",
+            "dt_ini": dt_ini,
+            "dt_fim": dt_fim,
         }) or []
         for r in resultado:
             r["data"] = _formatar_datahora(r.get("data"))
         return resultado
 
-    def obter_opcoes_e_kpis_vendas(self):
+    def obter_opcoes_e_kpis_vendas(
+        self,
+        modo_periodo="ultimos_12m",
+        data_dia="",
+        mes=None,
+        ano=None,
+        data_inicio="",
+        data_fim="",
+    ):
+        dt_ini, dt_fim, periodo_desc = _resolver_intervalo_auditoria(
+            modo=modo_periodo,
+            data_dia=data_dia,
+            mes=mes,
+            ano=ano,
+            data_inicio=data_inicio,
+            data_fim=data_fim,
+        )
         caixas = self.executar_query(
             "MATCH (cx:Caixa) RETURN cx.NomeCaixa AS nome ORDER BY cx.NomeCaixa"
         ) or []
@@ -2415,25 +2808,76 @@ class ConexaoNeo4j:
         kpi_v = self.executar_query(
             """
             MATCH (st)-[]->(v:Venda)
-            WHERE st:VendaConcluidA OR st:VendaCanceladA
-            RETURN count(CASE WHEN st:VendaConcluidA THEN 1 END) AS concluidas,
-                   count(CASE WHEN st:VendaCanceladA THEN 1 END) AS canceladas,
-                   round(sum(CASE WHEN st:VendaConcluidA THEN v.Total ELSE 0 END), 2) AS faturamento
-            """
+            WHERE (st:VendaConcluidA OR st:VendaCanceladA)
+              AND ($dt_ini IS NULL OR v.DataHora >= datetime($dt_ini))
+              AND ($dt_fim IS NULL OR v.DataHora < datetime($dt_fim))
+            WITH DISTINCT v, head(labels(st)) AS estado
+            RETURN count(CASE WHEN estado = 'VendaConcluidA' THEN 1 END) AS concluidas,
+                   count(CASE WHEN estado = 'VendaCanceladA' THEN 1 END) AS canceladas,
+                   round(sum(CASE WHEN estado = 'VendaConcluidA' THEN v.Total ELSE 0 END), 2) AS faturamento
+            """,
+            {"dt_ini": dt_ini, "dt_fim": dt_fim},
         )
         kpi_c = self.executar_query(
             """
             MATCH (st)-[]->(sc:SolicitacaoCancelamento)
-            WHERE st:CancelamentoPendentE OR st:CancelamentoAprovadO OR st:CancelamentoNegadO
-            RETURN count(sc) AS total_cancelamentos
-            """
+            WHERE (st:CancelamentoPendentE OR st:CancelamentoAprovadO OR st:CancelamentoNegadO)
+              AND ($dt_ini IS NULL OR sc.DataHora >= datetime($dt_ini))
+              AND ($dt_fim IS NULL OR sc.DataHora < datetime($dt_fim))
+            RETURN count(DISTINCT sc) AS total_cancelamentos
+            """,
+            {"dt_ini": dt_ini, "dt_fim": dt_fim},
         )
+        anos_rows = self.executar_query(
+            """
+            CALL () {
+                MATCH (v:Venda) RETURN v.DataHora.year AS ano
+                UNION
+                MATCH (sc:SolicitacaoCancelamento) RETURN sc.DataHora.year AS ano
+                UNION
+                MATCH (rm:ResumoMensalPDV) RETURN rm.Ano AS ano
+            }
+            RETURN DISTINCT ano ORDER BY ano DESC
+            """
+        ) or []
+        ano_atual = _agora_br().year
+        anos_set = {ano_atual}
+        for r in anos_rows:
+            if r.get("ano"):
+                anos_set.add(int(r["ano"]))
+        anos_disponiveis = sorted(anos_set, reverse=True)
+
+        # Indicadores rapidos de retencao 12 meses
+        agora = _agora_br()
+        dt_corte = _subtrair_meses(agora, RETENCAO_PDV_MESES).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+        dt_alerta = _subtrair_meses(agora, RETENCAO_PDV_MESES - 1).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+        ret_info = self.executar_query(
+            """
+            OPTIONAL MATCH (v_venc:Venda) WHERE v_venc.DataHora < datetime($dt_corte)
+            WITH count(DISTINCT v_venc) AS v_vencidas
+            OPTIONAL MATCH (v_prox:Venda) WHERE v_prox.DataHora >= datetime($dt_corte) AND v_prox.DataHora < datetime($dt_alerta)
+            WITH v_vencidas, count(DISTINCT v_prox) AS v_expirando
+            OPTIONAL MATCH (sc_venc:SolicitacaoCancelamento) WHERE sc_venc.DataHora < datetime($dt_corte)
+            RETURN v_vencidas, v_expirando, count(DISTINCT sc_venc) AS c_vencidos
+            """,
+            {"dt_corte": dt_corte, "dt_alerta": dt_alerta},
+        )
+        ri = ret_info[0] if ret_info else {}
+
         kv = kpi_v[0] if kpi_v else {"concluidas": 0, "canceladas": 0, "faturamento": 0.0}
         conc = int(kv["concluidas"] or 0)
         fat = float(kv["faturamento"] or 0.0)
         return {
             "caixas": [c["nome"] for c in caixas],
             "formas_pagamento": [f["nome"] for f in formas],
+            "anos_disponiveis": anos_disponiveis,
+            "periodo_descricao": periodo_desc,
+            "retencao": {
+                "meses": RETENCAO_PDV_MESES,
+                "data_corte": _formatar_data_br(dt_corte),
+                "vencidos_12m": int(ri.get("v_vencidas") or 0) + int(ri.get("c_vencidos") or 0),
+                "expirando_30d": int(ri.get("v_expirando") or 0),
+            },
             "kpis": {
                 "concluidas": conc,
                 "canceladas": int(kv["canceladas"] or 0),
@@ -2457,31 +2901,77 @@ class ConexaoNeo4j:
         )
         return res[0] if res else None
 
-    def listar_auditoria_cancelamentos(self, filtro_estado="Todos"):
+    def listar_auditoria_cancelamentos(
+        self,
+        filtro_estado="Todos",
+        termo_busca="",
+        modo_periodo="ultimos_12m",
+        data_dia="",
+        mes=None,
+        ano=None,
+        data_inicio="",
+        data_fim="",
+    ):
+        dt_ini, dt_fim, _ = _resolver_intervalo_auditoria(
+            modo=modo_periodo,
+            data_dia=data_dia,
+            mes=mes,
+            ano=ano,
+            data_inicio=data_inicio,
+            data_fim=data_fim,
+        )
         query = """
         MATCH (st)-[]->(sc:SolicitacaoCancelamento)
-        WHERE st:CancelamentoPendentE OR st:CancelamentoAprovadO OR st:CancelamentoNegadO
-        WITH sc, head(labels(st)) AS estado
+        WHERE (st:CancelamentoPendentE OR st:CancelamentoAprovadO OR st:CancelamentoNegadO)
+          AND ($dt_ini IS NULL OR sc.DataHora >= datetime($dt_ini))
+          AND ($dt_fim IS NULL OR sc.DataHora < datetime($dt_fim))
+        WITH sc, head(collect(DISTINCT head(labels(st)))) AS estado
         WHERE $estado = 'Todos' OR estado = $estado
         OPTIONAL MATCH (sc)-[:CANCELAMENTO_NA_VENDA]->(v:Venda)
         OPTIONAL MATCH (sc)-[:CANCELAMENTO_NO_CAIXA]->(cx:Caixa)
         OPTIONAL MATCH (sc)-[:CANCELAMENTO_DO_PRODUTO]->(p:Produto)
         OPTIONAL MATCH (sc)-[:SOLICITADO_POR]->(:Funcionario)-[:TEM_PESSOA]->(op:Pessoa)
-        OPTIONAL MATCH (sc)-[:DECIDIDO_POR]->(:Funcionario)-[:TEM_PESSOA]->(ger:Pessoa)
+        OPTIONAL MATCH (sc)-[rdec:DECIDIDO_POR]->(:Funcionario)-[:TEM_PESSOA]->(ger:Pessoa)
+        WITH sc, estado,
+             head(collect(DISTINCT v.Cupom)) AS v_cupom,
+             head(collect(DISTINCT cx.NomeCaixa)) AS cx_nome,
+             head(collect(DISTINCT p.NomeProduto)) AS p_nome,
+             head(collect(DISTINCT op.NomeCompleto)) AS op_nome,
+             head(collect(DISTINCT ger.NomeCompleto)) AS ger_nome
+        WITH sc, estado,
+             coalesce(v_cupom, '--') AS cupom,
+             coalesce(cx_nome, 'Caixa 01') AS caixa,
+             coalesce(sc.ProdutoNome, p_nome, '--') AS produto,
+             coalesce(sc.OperadorNome, op_nome, '--') AS operador,
+             coalesce(nullIf(sc.AutorizadoPorNome, ''), ger_nome, '--') AS decisor
+        WHERE $busca = ''
+           OR toLower(sc.CancelamentoID) CONTAINS toLower($busca)
+           OR toLower(cupom) CONTAINS toLower($busca)
+           OR toLower(produto) CONTAINS toLower($busca)
+           OR toLower(operador) CONTAINS toLower($busca)
+           OR toLower(decisor) CONTAINS toLower($busca)
         RETURN sc.CancelamentoID AS id,
-               coalesce(v.Cupom, '--') AS cupom,
-               coalesce(cx.NomeCaixa, 'Caixa 01') AS caixa,
+               cupom AS cupom,
+               caixa AS caixa,
                sc.ItemSeq AS item_seq,
-               coalesce(sc.ProdutoNome, p.NomeProduto, '--') AS produto,
-               coalesce(sc.OperadorNome, op.NomeCompleto, '--') AS operador,
-               coalesce(nullIf(sc.AutorizadoPorNome, ''), ger.NomeCompleto, '--') AS decisor,
+               produto AS produto,
+               operador AS operador,
+               decisor AS decisor,
                sc.TipoAutorizacao AS tipo,
                coalesce(sc.Motivo, '') AS motivo,
                toString(sc.DataHora) AS data,
                estado AS estado_grafo
         ORDER BY sc.DataHora DESC
         """
-        rows = self.executar_query(query, {"estado": filtro_estado or "Todos"}) or []
+        rows = self.executar_query(
+            query,
+            {
+                "estado": filtro_estado or "Todos",
+                "busca": (termo_busca or "").strip(),
+                "dt_ini": dt_ini,
+                "dt_fim": dt_fim,
+            },
+        ) or []
         for r in rows:
             r["data"] = _formatar_datahora(r.get("data"))
         return rows
@@ -2497,6 +2987,391 @@ class ConexaoNeo4j:
         """
         resultado = self.executar_query(query, {"cupom": cupom})
         return resultado if resultado else []
+
+    # ==========================================
+    # POLITICA DE RETENCAO 12 MESES E EXPURGO AUTOMATICO DOS PDVs
+    # ==========================================
+
+    def obter_status_retencao_pdv(self, retencao_meses: int = RETENCAO_PDV_MESES):
+        """Retorna diagnostico completo da janela de 12 meses, resumos mensais e historico de expurgos."""
+        meses = max(1, int(retencao_meses or RETENCAO_PDV_MESES))
+        agora = _agora_br()
+        dt_corte = _subtrair_meses(agora, meses).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+        dt_alerta = _subtrair_meses(agora, max(1, meses - 1)).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+
+        stats_v = self.executar_query(
+            """
+            OPTIONAL MATCH (v:Venda)
+            WITH collect(v) AS vendas
+            RETURN size(vendas) AS total,
+                   size([x IN vendas WHERE x.DataHora < datetime($dt_corte)]) AS vencidas,
+                   size([x IN vendas WHERE x.DataHora >= datetime($dt_corte) AND x.DataHora < datetime($dt_alerta)]) AS expirando_30d,
+                   toString(reduce(mn = null, x IN vendas | CASE WHEN mn IS NULL OR x.DataHora < mn THEN x.DataHora ELSE mn END)) AS mais_antiga,
+                   toString(reduce(mx = null, x IN vendas | CASE WHEN mx IS NULL OR x.DataHora > mx THEN x.DataHora ELSE mx END)) AS mais_recente
+            """,
+            {"dt_corte": dt_corte, "dt_alerta": dt_alerta},
+        )
+        sv = stats_v[0] if stats_v else {}
+
+        stats_c = self.executar_query(
+            """
+            OPTIONAL MATCH (sc:SolicitacaoCancelamento)
+            WITH collect(sc) AS cancs
+            RETURN size(cancs) AS total,
+                   size([x IN cancs WHERE x.DataHora < datetime($dt_corte)]) AS vencidos,
+                   size([x IN cancs WHERE x.DataHora >= datetime($dt_corte) AND x.DataHora < datetime($dt_alerta)]) AS expirando_30d
+            """,
+            {"dt_corte": dt_corte, "dt_alerta": dt_alerta},
+        )
+        sc = stats_c[0] if stats_c else {}
+
+        resumos = self.executar_query(
+            """
+            MATCH (rm:ResumoMensalPDV)
+            RETURN rm.AnoMes AS ano_mes,
+                   rm.Ano AS ano,
+                   rm.Mes AS mes,
+                   rm.VendasConcluidas AS concluidas,
+                   rm.VendasCanceladas AS canceladas,
+                   rm.Faturamento AS faturamento,
+                   rm.TicketMedio AS ticket_medio,
+                   rm.CancelamentosItem AS cancelamentos_item,
+                   coalesce(rm.ArquivoMorto, '') AS arquivo_morto,
+                   toString(rm.ConsolidadoEm) AS consolidado_em
+            ORDER BY rm.AnoMes DESC
+            """
+        ) or []
+        for r in resumos:
+            r["consolidado_em"] = _formatar_datahora(r.get("consolidado_em"))
+
+        historico = self.executar_query(
+            """
+            MATCH (er:ExpurgoRetencao)
+            RETURN er.ExpurgoID AS id,
+                   toString(er.DataHora) AS data_hora,
+                   er.RetencaoMeses AS retencao_meses,
+                   toString(er.DataCorte) AS data_corte,
+                   er.VendasRemovidas AS vendas_removidas,
+                   er.CancelamentosRemovidos AS cancelamentos_removidos,
+                   er.MesesConsolidados AS meses_consolidados,
+                   er.Origem AS origem,
+                   er.Responsavel AS responsavel,
+                   coalesce(er.ArquivoMorto, '') AS arquivo_morto
+            ORDER BY er.DataHora DESC
+            LIMIT 30
+            """
+        ) or []
+        for h in historico:
+            h["data_hora"] = _formatar_datahora(h.get("data_hora"))
+            h["data_corte"] = _formatar_data_br(h.get("data_corte"))
+
+        return {
+            "retencao_meses": meses,
+            "data_corte": _formatar_data_br(dt_corte),
+            "data_corte_iso": dt_corte,
+            "vendas_ativas": int(sv.get("total") or 0),
+            "vendas_vencidas": int(sv.get("vencidas") or 0),
+            "cancelamentos_ativos": int(sc.get("total") or 0),
+            "cancelamentos_vencidos": int(sc.get("vencidos") or 0),
+            "expirando_30d": int(sv.get("expirando_30d") or 0) + int(sc.get("expirando_30d") or 0),
+            "venda_mais_antiga": _formatar_datahora(sv.get("mais_antiga")) or "--",
+            "venda_mais_recente": _formatar_datahora(sv.get("mais_recente")) or "--",
+            "resumos_mensais": resumos,
+            "historico_expurgos": historico,
+        }
+
+    def executar_expurgo_retencao_pdv(
+        self,
+        retencao_meses: int = RETENCAO_PDV_MESES,
+        origem: str = "AUTOMATICO",
+        responsavel: str = "Sistema (Retencao 12M)",
+        matricula_responsavel: str = "",
+        simulacao: bool = False,
+        pasta_arquivo: str = None,
+    ):
+        """
+        Expurgo automatico de 12 meses para registros operacionais dos PDVs:
+        1. Seleciona (:Venda) e (:SolicitacaoCancelamento) com DataHora < hoje - 12 meses.
+        2. Consolida resumo mensal imutavel (:ResumoMensalPDV) no grafo.
+        3. Salva arquivo morto auditavel (JSON) em arquivos_expurgados_pdv/ para fins fiscais.
+        4. Deleta automaticamente os nos operacionais vencidos (> 12 meses) do grafo.
+        5. Registra evento de auditoria (:ExpurgoRetencao).
+        """
+        meses = max(1, int(retencao_meses or RETENCAO_PDV_MESES))
+        agora = _agora_br()
+        dt_corte = _subtrair_meses(agora, meses).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+
+        vendas_vencidas = self.executar_query(
+            """
+            MATCH (st)-[]->(v:Venda)
+            WHERE (st:VendaConcluidA OR st:VendaCanceladA)
+              AND v.DataHora < datetime($dt_corte)
+            OPTIONAL MATCH (v)-[:REALIZADA_POR]->(f:Funcionario)-[:TEM_PESSOA]->(pes:Pessoa)
+            OPTIONAL MATCH (v)-[:NO_CAIXA]->(cx:Caixa)
+            OPTIONAL MATCH (v)-[:PAGO_COM]->(pg:FormaPagamento)
+            OPTIONAL MATCH (v)-[:VENDA_PARA_CLIENTE]->(cli:Cliente)
+            OPTIONAL MATCH (v)-[ci:CONTEM_ITEM]->(p:Produto)
+            WITH v,
+                 head(collect(DISTINCT head(labels(st)))) AS estado,
+                 head(collect(DISTINCT f.Matricula)) AS matricula_operador,
+                 head(collect(DISTINCT pes.NomeCompleto)) AS operador,
+                 head(collect(DISTINCT cx.NomeCaixa)) AS caixa,
+                 head(collect(DISTINCT pg.NomeFormaPagamento)) AS pagamento,
+                 head(collect(DISTINCT cli.NomeCliente)) AS cliente,
+                 collect(CASE WHEN p IS NOT NULL THEN {
+                     item_seq: ci.ItemSeq,
+                     codigo: p.CodigoBarras,
+                     produto: p.NomeProduto,
+                     quantidade: ci.Quantidade,
+                     preco_unitario: ci.PrecoUnitario,
+                     desconto: coalesce(ci.Desconto, 0.0),
+                     subtotal: coalesce(ci.Subtotal, ci.Quantidade * ci.PrecoUnitario)
+                 } END) AS itens_raw
+            RETURN v.VendaID AS venda_id,
+                   v.Cupom AS cupom,
+                   toString(v.DataHora) AS data_hora,
+                   v.DataHora.year AS ano,
+                   v.DataHora.month AS mes,
+                   v.Total AS total,
+                   estado AS estado,
+                   coalesce(matricula_operador, '') AS matricula_operador,
+                   coalesce(operador, '') AS operador,
+                   coalesce(caixa, '') AS caixa,
+                   coalesce(pagamento, '') AS pagamento,
+                   coalesce(cliente, 'Consumidor Final') AS cliente,
+                   [it IN itens_raw WHERE it IS NOT NULL] AS itens
+            ORDER BY v.DataHora ASC
+            """,
+            {"dt_corte": dt_corte},
+        ) or []
+
+        cancs_vencidos = self.executar_query(
+            """
+            MATCH (sc:SolicitacaoCancelamento)
+            OPTIONAL MATCH (sc)-[:CANCELAMENTO_NA_VENDA]->(v:Venda)
+            WHERE sc.DataHora < datetime($dt_corte)
+               OR (v IS NOT NULL AND v.DataHora < datetime($dt_corte))
+            OPTIONAL MATCH (st)-[]->(sc)
+            WHERE st:CancelamentoPendentE OR st:CancelamentoAprovadO OR st:CancelamentoNegadO
+            OPTIONAL MATCH (sc)-[:CANCELAMENTO_NO_CAIXA]->(cx:Caixa)
+            OPTIONAL MATCH (sc)-[:CANCELAMENTO_DO_PRODUTO]->(p:Produto)
+            WITH DISTINCT sc,
+                 head(collect(DISTINCT head(labels(st)))) AS estado,
+                 head(collect(DISTINCT v.Cupom)) AS cupom,
+                 head(collect(DISTINCT cx.NomeCaixa)) AS caixa,
+                 head(collect(DISTINCT p.NomeProduto)) AS p_nome
+            RETURN sc.CancelamentoID AS id,
+                   toString(sc.DataHora) AS data_hora,
+                   sc.DataHora.year AS ano,
+                   sc.DataHora.month AS mes,
+                   coalesce(cupom, '--') AS cupom,
+                   coalesce(caixa, 'Caixa 01') AS caixa,
+                   sc.ItemSeq AS item_seq,
+                   coalesce(sc.ProdutoNome, p_nome, '--') AS produto,
+                   coalesce(sc.OperadorNome, '--') AS operador,
+                   coalesce(sc.AutorizadoPorNome, '--') AS decisor,
+                   sc.TipoAutorizacao AS tipo,
+                   coalesce(sc.Motivo, '') AS motivo,
+                   coalesce(estado, 'CancelamentoPendentE') AS estado
+            ORDER BY sc.DataHora ASC
+            """,
+            {"dt_corte": dt_corte},
+        ) or []
+
+        # Agrupa por AnoMes para resumo mensal
+        por_mes = {}
+        for v in vendas_vencidas:
+            ano = int(v["ano"])
+            mes = int(v["mes"])
+            chave = f"{ano:04d}-{mes:02d}"
+            b = por_mes.setdefault(chave, {"ano": ano, "mes": mes, "concluidas": 0, "canceladas": 0, "faturamento": 0.0, "cancelamentos_item": 0})
+            if v["estado"] == "VendaConcluidA":
+                b["concluidas"] += 1
+                b["faturamento"] += float(v["total"] or 0.0)
+            else:
+                b["canceladas"] += 1
+
+        for c in cancs_vencidos:
+            ano = int(c["ano"])
+            mes = int(c["mes"])
+            chave = f"{ano:04d}-{mes:02d}"
+            b = por_mes.setdefault(chave, {"ano": ano, "mes": mes, "concluidas": 0, "canceladas": 0, "faturamento": 0.0, "cancelamentos_item": 0})
+            b["cancelamentos_item"] += 1
+
+        if simulacao:
+            return {
+                "simulacao": True,
+                "retencao_meses": meses,
+                "data_corte": _formatar_data_br(dt_corte),
+                "vendas_elegiveis": len(vendas_vencidas),
+                "cancelamentos_elegiveis": len(cancs_vencidos),
+                "meses_afetados": sorted(por_mes.keys()),
+                "mensagem": (
+                    f"Simulação concluída: {len(vendas_vencidas)} venda(s) e {len(cancs_vencidos)} cancelamento(s) "
+                    f"anteriores a {_formatar_data_br(dt_corte)} seriam arquivados e removidos."
+                ),
+            }
+
+        if not vendas_vencidas and not cancs_vencidos:
+            return {
+                "simulacao": False,
+                "executado": False,
+                "retencao_meses": meses,
+                "data_corte": _formatar_data_br(dt_corte),
+                "vendas_removidas": 0,
+                "cancelamentos_removidos": 0,
+                "meses_consolidados": 0,
+                "arquivo_morto": "",
+                "mensagem": f"Nenhum registro de PDV anterior a {_formatar_data_br(dt_corte)} (janela de {meses} meses já está limpa).",
+            }
+
+        # 1. Salva arquivo morto auditavel (JSON) antes de deletar do grafo
+        expurgo_id = f"EXP-{agora.strftime('%Y%m%d%H%M%S')}-{uuid.uuid4().hex[:5].upper()}"
+        base_dir = pasta_arquivo or os.path.join(os.path.dirname(os.path.abspath(__file__)), "arquivos_expurgados_pdv")
+        os.makedirs(base_dir, exist_ok=True)
+        nome_arq = f"expurgo_pdv_{agora.strftime('%Y%m%d_%H%M%S')}_{expurgo_id}.json"
+        caminho_arq = os.path.join(base_dir, nome_arq)
+
+        payload_arquivo = {
+            "expurgo_id": expurgo_id,
+            "gerado_em": agora.isoformat(),
+            "retencao_meses": meses,
+            "data_corte": dt_corte,
+            "origem": origem,
+            "responsavel": responsavel,
+            "resumo_por_mes": por_mes,
+            "vendas_expurgadas": vendas_vencidas,
+            "cancelamentos_expurgados": cancs_vencidos,
+        }
+        with open(caminho_arq, "w", encoding="utf-8") as fp:
+            json.dump(payload_arquivo, fp, ensure_ascii=False, indent=2)
+
+        # 2. Consolida (:ResumoMensalPDV) no grafo (soma com eventual resumo ja existente no mesmo AnoMes)
+        for chave, dados in sorted(por_mes.items()):
+            self.executar_query(
+                """
+                MATCH (e:Empresa)
+                WITH head(collect(e)) AS emp
+                MERGE (rm:ResumoMensalPDV {AnoMes: $ano_mes})
+                ON CREATE SET
+                    rm.Ano = $ano,
+                    rm.Mes = $mes,
+                    rm.VendasConcluidas = $conc,
+                    rm.VendasCanceladas = $canc,
+                    rm.Faturamento = round($fat, 2),
+                    rm.TicketMedio = CASE WHEN $conc > 0 THEN round($fat / $conc, 2) ELSE 0.0 END,
+                    rm.CancelamentosItem = $canc_item,
+                    rm.ArquivoMorto = $arquivo,
+                    rm.ConsolidadoEm = datetime()
+                ON MATCH SET
+                    rm.VendasConcluidas = rm.VendasConcluidas + $conc,
+                    rm.VendasCanceladas = rm.VendasCanceladas + $canc,
+                    rm.Faturamento = round(rm.Faturamento + $fat, 2),
+                    rm.TicketMedio = CASE
+                        WHEN (rm.VendasConcluidas + $conc) > 0
+                        THEN round((rm.Faturamento + $fat) / (rm.VendasConcluidas + $conc), 2)
+                        ELSE 0.0
+                    END,
+                    rm.CancelamentosItem = rm.CancelamentosItem + $canc_item,
+                    rm.ArquivoMorto = $arquivo,
+                    rm.ConsolidadoEm = datetime()
+                WITH emp, rm
+                WHERE emp IS NOT NULL
+                MERGE (emp)-[:TEM_RESUMO_MENSAL_PDV]->(rm)
+                """,
+                {
+                    "ano_mes": chave,
+                    "ano": int(dados["ano"]),
+                    "mes": int(dados["mes"]),
+                    "conc": int(dados["concluidas"]),
+                    "canc": int(dados["canceladas"]),
+                    "fat": round(float(dados["faturamento"]), 2),
+                    "canc_item": int(dados["cancelamentos_item"]),
+                    "arquivo": nome_arq,
+                },
+            )
+
+        # 3. Deleta os nos operacionais vencidos (> 12 meses) do grafo
+        canc_ids = [c["id"] for c in cancs_vencidos]
+        venda_ids = [v["venda_id"] for v in vendas_vencidas]
+
+        if canc_ids:
+            self.executar_query(
+                """
+                UNWIND $ids AS cid
+                MATCH (sc:SolicitacaoCancelamento {CancelamentoID: cid})
+                DETACH DELETE sc
+                """,
+                {"ids": canc_ids},
+            )
+
+        if venda_ids:
+            self.executar_query(
+                """
+                UNWIND $ids AS vid
+                MATCH (v:Venda {VendaID: vid})
+                DETACH DELETE v
+                """,
+                {"ids": venda_ids},
+            )
+
+        # 4. Grava log de auditoria imutavel (:ExpurgoRetencao)
+        self.executar_query(
+            """
+            MATCH (e:Empresa)
+            WITH head(collect(e)) AS emp
+            CREATE (er:ExpurgoRetencao {
+                ExpurgoID: $eid,
+                DataHora: datetime(),
+                RetencaoMeses: $meses,
+                DataCorte: datetime($dt_corte),
+                VendasRemovidas: $v_rem,
+                CancelamentosRemovidos: $c_rem,
+                MesesConsolidados: $m_cons,
+                Origem: $origem,
+                Responsavel: $resp,
+                ArquivoMorto: $arquivo
+            })
+            FOREACH (_ IN CASE WHEN emp IS NOT NULL THEN [1] ELSE [] END |
+                CREATE (emp)-[:REGISTROU_EXPURGO_RETENCAO]->(er)
+            )
+            WITH er
+            OPTIONAL MATCH (f:Funcionario {Matricula: $mat})
+            FOREACH (_ IN CASE WHEN f IS NOT NULL THEN [1] ELSE [] END |
+                CREATE (er)-[:EXPURGO_EXECUTADO_POR]->(f)
+            )
+            RETURN er.ExpurgoID AS id
+            """,
+            {
+                "eid": expurgo_id,
+                "meses": meses,
+                "dt_corte": dt_corte,
+                "v_rem": len(venda_ids),
+                "c_rem": len(canc_ids),
+                "m_cons": len(por_mes),
+                "origem": origem,
+                "resp": responsavel,
+                "arquivo": nome_arq,
+                "mat": (matricula_responsavel or "").strip().upper(),
+            },
+        )
+
+        return {
+            "simulacao": False,
+            "executado": True,
+            "expurgo_id": expurgo_id,
+            "retencao_meses": meses,
+            "data_corte": _formatar_data_br(dt_corte),
+            "vendas_removidas": len(venda_ids),
+            "cancelamentos_removidos": len(canc_ids),
+            "meses_consolidados": len(por_mes),
+            "arquivo_morto": nome_arq,
+            "caminho_arquivo": caminho_arq,
+            "mensagem": (
+                f"Expurgo {expurgo_id} concluído: {len(venda_ids)} venda(s) e {len(canc_ids)} cancelamento(s) "
+                f"anteriores a {_formatar_data_br(dt_corte)} arquivados em '{nome_arq}' e removidos do PDV operacional."
+            ),
+        }
 
     # ==========================================
     # MODULO DE FORNECEDORES (Fornecedor + Contato + Endereco + Ativo/Inativo)
@@ -2745,7 +3620,8 @@ class ConexaoNeo4j:
                    coalesce(c.PermissaoFornecedores, false) AS perm_fornecedores,
                    coalesce(c.PermissaoVendas, false) AS perm_vendas,
                    coalesce(c.PermissaoLiberacoes, false) AS perm_liberacoes,
-                   coalesce(c.PermissaoPDV, false) AS perm_pdv
+                   coalesce(c.PermissaoPDV, false) AS perm_pdv,
+                   coalesce(c.PermissaoBuscaAvancada, false) AS perm_merito
             ORDER BY c.NomeCargo
             """
         ) or []
@@ -2826,8 +3702,14 @@ class ConexaoNeo4j:
             RETURN f.FuncionarioID AS funcionario_id,
                    f.Matricula AS matricula,
                    pes.NomeCompleto AS nome,
+                   toString(pes.DataNascimento) AS data_nascimento,
+                   coalesce(pes.Genero, '') AS genero,
+                   coalesce(pes.EstadoCivil, '') AS estado_civil,
+                   coalesce(pes.Naturalidade, '') AS naturalidade,
                    coalesce(f.Email, '') AS email,
                    coalesce(f.Telefone, '') AS telefone,
+                   coalesce(f.CargaHorariaDiariaMin, 480) AS carga_horaria_diaria_min,
+                   coalesce(f.HorarioEntradaPrevisto, '08:00') AS horario_entrada_previsto,
                    toString(f.DataAdmissao) AS data_admissao,
                    coalesce(c_at.NomeCargo, '') AS cargo,
                    coalesce(c_at.NivelAprovacao, 'Nenhum') AS nivel_aprovacao,
@@ -2837,6 +3719,27 @@ class ConexaoNeo4j:
                    pes.CPFCriptografado AS cpf_criptografado,
                    estado AS estado_grafo,
                    [x IN historico_raw WHERE x IS NOT NULL] AS historico_cargos,
+                   {
+                       estoque: coalesce(f.PermissaoEstoque, c_at.PermissaoEstoque, false),
+                       compras: coalesce(f.PermissaoCompras, c_at.PermissaoCompras, false),
+                       rh: coalesce(f.PermissaoRH, c_at.PermissaoRH, false),
+                       fornecedores: coalesce(f.PermissaoFornecedores, c_at.PermissaoFornecedores, false),
+                       vendas: coalesce(f.PermissaoVendas, c_at.PermissaoVendas, false),
+                       liberacoes: coalesce(f.PermissaoLiberacoes, c_at.PermissaoLiberacoes, false),
+                       merito: coalesce(f.PermissaoBuscaAvancada, c_at.PermissaoBuscaAvancada, false)
+                   } AS permissoes,
+                   {
+                       estoque: coalesce(c_at.PermissaoEstoque, false),
+                       compras: coalesce(c_at.PermissaoCompras, false),
+                       rh: coalesce(c_at.PermissaoRH, false),
+                       fornecedores: coalesce(c_at.PermissaoFornecedores, false),
+                       vendas: coalesce(c_at.PermissaoVendas, false),
+                       liberacoes: coalesce(c_at.PermissaoLiberacoes, false),
+                       merito: coalesce(c_at.PermissaoBuscaAvancada, false)
+                   } AS permissoes_cargo,
+                   (f.PermissaoEstoque IS NOT NULL OR f.PermissaoCompras IS NOT NULL OR f.PermissaoRH IS NOT NULL
+                    OR f.PermissaoFornecedores IS NOT NULL OR f.PermissaoVendas IS NOT NULL
+                    OR f.PermissaoLiberacoes IS NOT NULL OR f.PermissaoBuscaAvancada IS NOT NULL) AS permissoes_customizadas,
                    count(DISTINCT v) AS qtd_vendas,
                    count(DISTINCT po) AS qtd_pos
             """,
@@ -2846,11 +3749,75 @@ class ConexaoNeo4j:
             return None
         row = res[0]
         row["data_admissao"] = _formatar_data_br(row.get("data_admissao"))
+        row["data_nascimento"] = _formatar_data_br(row.get("data_nascimento"))
         row["cargo_desde"] = _formatar_data_br(row.get("cargo_desde"))
         for h in row.get("historico_cargos") or []:
             h["desde"] = _formatar_data_br(h.get("desde"))
             h["ate"] = _formatar_data_br(h.get("ate"))
+        row["dependentes"] = self.listar_dependentes_funcionario(matricula)
         return row
+
+    def listar_dependentes_funcionario(self, matricula):
+        rows = self.executar_query(
+            """
+            MATCH (:Funcionario {Matricula: $mat})-[:TEM_PESSOA]->(:Pessoa)-[:TEM_DEPENDENTE]->(d:Dependente)
+            RETURN d.DependenteID AS id,
+                   d.NomeCompleto AS nome,
+                   d.Parentesco AS parentesco,
+                   toString(d.DataNascimento) AS data_nascimento,
+                   CASE WHEN d.DataNascimento IS NOT NULL THEN duration.between(d.DataNascimento, date()).years ELSE null END AS idade,
+                   coalesce(d.Genero, '') AS genero
+            ORDER BY d.DataNascimento ASC, d.NomeCompleto ASC
+            """,
+            {"mat": (matricula or "").strip()},
+        ) or []
+        for d in rows:
+            d["data_nascimento"] = _formatar_data_br(d.get("data_nascimento"))
+        return rows
+
+    def adicionar_dependente(self, matricula, nome, parentesco, data_nascimento="", genero=""):
+        nome_l = (nome or "").strip()
+        par_l = (parentesco or "").strip() or "Filho"
+        if not nome_l:
+            return {"erro": "Informe o nome completo do dependente."}
+        dn_iso = _parse_data_validade(data_nascimento) if data_nascimento else None
+        if data_nascimento and data_nascimento.strip() and not dn_iso:
+            return {"erro": "Data de nascimento inválida. Use DD/MM/AAAA."}
+        dep_id = f"DEP-{str(uuid.uuid4())[:6].upper()}"
+        res = self.executar_query(
+            """
+            MATCH (:Funcionario {Matricula: $mat})-[:TEM_PESSOA]->(p:Pessoa)
+            CREATE (d:Dependente {
+                DependenteID: $did,
+                NomeCompleto: $nome,
+                Parentesco: $par,
+                DataNascimento: CASE WHEN $dn IS NOT NULL THEN date($dn) ELSE null END,
+                Genero: CASE WHEN $gen <> '' THEN $gen ELSE null END
+            })
+            CREATE (p)-[:TEM_DEPENDENTE]->(d)
+            RETURN d.DependenteID AS id, d.NomeCompleto AS nome, d.Parentesco AS parentesco,
+                   toString(d.DataNascimento) AS data_nascimento,
+                   CASE WHEN d.DataNascimento IS NOT NULL THEN duration.between(d.DataNascimento, date()).years ELSE null END AS idade,
+                   coalesce(d.Genero, '') AS genero
+            """,
+            {"mat": matricula.strip(), "did": dep_id, "nome": nome_l, "par": par_l, "dn": dn_iso, "gen": (genero or "").strip()},
+        )
+        if not res:
+            return {"erro": "Funcionário não encontrado."}
+        row = res[0]
+        row["data_nascimento"] = _formatar_data_br(row.get("data_nascimento"))
+        return row
+
+    def remover_dependente(self, dependente_id):
+        res = self.executar_query(
+            """
+            MATCH (d:Dependente {DependenteID: $did})
+            DETACH DELETE d
+            RETURN $did AS id
+            """,
+            {"did": (dependente_id or "").strip()},
+        )
+        return bool(res)
 
     def reativar_funcionario(self, matricula, cargo=""):
         """Never Delete Nodes: reativa funcionario desligado movendo para FuncionarioAtivO."""
@@ -2975,6 +3942,9 @@ class ConexaoNeo4j:
               (cn:CancelamentoNegadO {Status: 'Negado'})
         OPTIONAL MATCH (st_old)-[r_old:IS_CANCELAMENTO_PENDENTE|IS_CANCELAMENTO_APROVADO|IS_CANCELAMENTO_NEGADO]->(sc)
         DELETE r_old
+        WITH sc, ca, cn
+        OPTIONAL MATCH (sc)-[r_dec_old:DECIDIDO_POR]->(:Funcionario)
+        DELETE r_dec_old
         SET sc.AutorizadoPorNome = $autorizado_por
         WITH sc, ca, cn
         OPTIONAL MATCH (ger:Funcionario)-[:TEM_PESSOA]->(pes:Pessoa)
@@ -3000,6 +3970,802 @@ class ConexaoNeo4j:
         if not res:
             return None
         return self.buscar_cancelamento_por_id(req_id)
+
+    # ==========================================
+    # MODULO DE BUSCA AVANCADA, ASSIDUIDADE E PREMIACOES (EXCLUSIVO GERENTES)
+    # ==========================================
+
+    def usuario_tem_permissao_merito(self, matricula):
+        """Confirma no grafo se a matricula e de um funcionario ATIVO com PermissaoBuscaAvancada = true."""
+        res = self.executar_query(
+            """
+            MATCH (:FuncionarioAtivO)-[:IS_FUNCIONARIO_ATIVO]->(f:Funcionario {Matricula: $mat})
+            MATCH (c:Cargo)-[:CARGO_ATIVO]->(f)
+            RETURN coalesce(f.PermissaoBuscaAvancada, c.PermissaoBuscaAvancada, false) AS ok, c.NomeCargo AS cargo
+            """,
+            {"mat": (matricula or "").strip()},
+        )
+        return bool(res and res[0].get("ok"))
+
+    def buscar_ranking_merito(
+        self,
+        dias=30,
+        cargo="Todos",
+        busca="",
+        preset="score",
+        min_vendas=0,
+        max_faltas=None,
+        min_assiduidade=0.0,
+        min_pontualidade=0.0,
+    ):
+        """
+        Busca Avancada & Merito (BI Gerencial):
+        Combina Assiduidade (:RegistroPonto), Vendas (:Venda), Qualidade (:SolicitacaoCancelamento),
+        Produtividade em Compras (POs) e Premiacoes (:Premiacao) sem produto cartesiano.
+        """
+        dias_int = int(dias or 0)
+        data_corte = (datetime.date.today() - datetime.timedelta(days=dias_int)).isoformat() if dias_int > 0 else None
+
+        # 1. Funcionarios ativos + cargo
+        funcs = self.executar_query(
+            """
+            MATCH (:FuncionarioAtivO)-[:IS_FUNCIONARIO_ATIVO]->(f:Funcionario)-[:TEM_PESSOA]->(p:Pessoa)
+            OPTIONAL MATCH (c:Cargo)-[:CARGO_ATIVO]->(f)
+            RETURN f.Matricula AS matricula,
+                   f.FuncionarioID AS funcionario_id,
+                   p.NomeCompleto AS nome,
+                   coalesce(c.NomeCargo, '--') AS cargo,
+                   coalesce(c.NivelAprovacao, 'Nenhum') AS nivel_aprovacao,
+                   toString(f.DataAdmissao) AS data_admissao
+            ORDER BY p.NomeCompleto ASC
+            """
+        ) or []
+
+        # 2. Assiduidade & Banco de Horas (:RegistroPonto)
+        ponto_rows = self.executar_query(
+            """
+            MATCH (:FuncionarioAtivO)-[:IS_FUNCIONARIO_ATIVO]->(f:Funcionario)-[:REGISTROU_PONTO]->(rp:RegistroPonto)
+            WHERE $corte IS NULL OR rp.Data >= date($corte)
+            RETURN f.Matricula AS matricula,
+                   count(rp) AS dias_reg,
+                   sum(CASE WHEN rp.Tipo IN ['Presente', 'Atraso'] THEN 1 ELSE 0 END) AS dias_pres,
+                   sum(CASE WHEN rp.Tipo = 'Presente' THEN 1 ELSE 0 END) AS dias_pontuais,
+                   sum(CASE WHEN rp.Tipo = 'Atraso' THEN 1 ELSE 0 END) AS atrasos,
+                   sum(coalesce(rp.MinutosAtraso, 0)) AS min_atraso,
+                   sum(CASE WHEN rp.Tipo = 'FaltaJustificada' THEN 1 ELSE 0 END) AS faltas_j,
+                   sum(CASE WHEN rp.Tipo = 'FaltaInjustificada' THEN 1 ELSE 0 END) AS faltas_i,
+                   sum(coalesce(rp.MinutosTrabalhados, 0)) AS min_trabalhados,
+                   sum(coalesce(rp.SaldoMinutos, 0)) AS banco_horas_min
+            """,
+            {"corte": data_corte},
+        ) or []
+        ponto_map = {r["matricula"]: r for r in ponto_rows}
+
+        # 3. Vendas concluidas (:VendaConcluidA)
+        vendas_rows = self.executar_query(
+            """
+            MATCH (:VendaConcluidA)-[:IS_VENDA_CONCLUIDA]->(v:Venda)-[:REALIZADA_POR]->(f:Funcionario)
+            WHERE $corte IS NULL OR date(v.DataHora) >= date($corte)
+            RETURN f.Matricula AS matricula,
+                   count(v) AS qtd_vendas,
+                   sum(toFloat(v.Total)) AS faturamento
+            """,
+            {"corte": data_corte},
+        ) or []
+        vendas_map = {r["matricula"]: r for r in vendas_rows}
+
+        # 4. Cancelamentos PDV solicitados por operador
+        canc_rows = self.executar_query(
+            """
+            MATCH (sc:SolicitacaoCancelamento)-[:SOLICITADO_POR]->(f:Funcionario)
+            WHERE $corte IS NULL OR date(sc.DataHora) >= date($corte)
+            RETURN f.Matricula AS matricula, count(sc) AS qtd_canc
+            """,
+            {"corte": data_corte},
+        ) or []
+        canc_map = {r["matricula"]: int(r["qtd_canc"] or 0) for r in canc_rows}
+
+        # 5. Acoes em Pedidos de Compra (criacao, aprovacao, comprador, recebimento, financeiro)
+        po_rows = self.executar_query(
+            """
+            MATCH (po:PedidoCompra)-[r:PO_CRIADO_POR|PO_APROVADO_POR|HAS_L1_PO_APPROVAL|HAS_L2_PO_APPROVAL|HAS_L3_PO_APPROVAL|HAS_BUYER_PO_APPROVAL|HAS_WAREHOUSE_DELIVERY|HAS_FINANCE_PAYMENT]->(f:Funcionario)
+            WHERE $corte IS NULL OR date(coalesce(r.DataHora, po.DataCriacao)) >= date($corte)
+            RETURN f.Matricula AS matricula, count(r) AS acoes_po
+            """,
+            {"corte": data_corte},
+        ) or []
+        po_map = {r["matricula"]: int(r["acoes_po"] or 0) for r in po_rows}
+
+        # 6. Premiacoes ja recebidas
+        prem_rows = self.executar_query(
+            """
+            MATCH (pm:Premiacao)-[:PREMIOU_FUNCIONARIO]->(f:Funcionario)
+            RETURN f.Matricula AS matricula, count(pm) AS qtd_prem
+            """
+        ) or []
+        prem_map = {r["matricula"]: int(r["qtd_prem"] or 0) for r in prem_rows}
+
+        # 7. Lideranca & Gestao de Equipe (subordinados via REPORTA_PARA + liberacoes PDV decididas)
+        eq_rows = self.executar_query(
+            """
+            MATCH (:FuncionarioAtivO)-[:IS_FUNCIONARIO_ATIVO]->(sub:Funcionario)-[:REPORTA_PARA]->(sup:Funcionario)
+            RETURN sup.Matricula AS matricula, collect(sub.Matricula) AS subs
+            """
+        ) or []
+        equipe_map = {}
+        for row in eq_rows:
+            subs = row["subs"] or []
+            eq_vendas = sum(int(vendas_map.get(sm, {}).get("qtd_vendas") or 0) for sm in subs)
+            eq_fat = round(sum(float(vendas_map.get(sm, {}).get("faturamento") or 0.0) for sm in subs), 2)
+            eq_canc = sum(int(canc_map.get(sm, 0) or 0) for sm in subs)
+            equipe_map[row["matricula"]] = {
+                "tamanho": len(subs),
+                "vendas": eq_vendas,
+                "faturamento": eq_fat,
+                "cancelamentos": eq_canc,
+            }
+
+        lib_rows = self.executar_query(
+            """
+            MATCH (sc:SolicitacaoCancelamento)-[r:DECIDIDO_POR]->(sup:Funcionario)
+            WHERE $corte IS NULL OR date(coalesce(r.DataHora, sc.DataHora)) >= date($corte)
+            RETURN sup.Matricula AS matricula, count(sc) AS qtd_lib
+            """,
+            {"corte": data_corte},
+        ) or []
+        lib_map = {r["matricula"]: int(r["qtd_lib"] or 0) for r in lib_rows}
+
+        max_fat_global = max([float(v["faturamento"] or 0.0) for v in vendas_rows] or [1.0])
+        max_eq_fat_global = max([float(e["faturamento"] or 0.0) for e in equipe_map.values()] or [1.0])
+        max_po_global = max([int(p["acoes_po"] or 0) for p in po_rows] or [1])
+        max_lib_global = max(list(lib_map.values()) or [1])
+
+        lista = []
+        termo_norm = _sem_acento(busca or "").lower()
+        cargo_filtro = (cargo or "Todos").strip()
+
+        for fn in funcs:
+            mat = fn["matricula"]
+            if cargo_filtro and cargo_filtro != "Todos" and fn["cargo"] != cargo_filtro:
+                continue
+            if termo_norm and termo_norm not in _sem_acento(fn["nome"]).lower() and termo_norm not in mat.lower():
+                continue
+
+            pt = ponto_map.get(mat, {})
+            dias_reg = int(pt.get("dias_reg") or 0)
+            dias_pres = int(pt.get("dias_pres") or 0)
+            dias_pont = int(pt.get("dias_pontuais") or 0)
+            atrasos = int(pt.get("atrasos") or 0)
+            min_atraso = int(pt.get("min_atraso") or 0)
+            fj = int(pt.get("faltas_j") or 0)
+            fi = int(pt.get("faltas_i") or 0)
+            tot_faltas = fj + fi
+            assid_pct = round((dias_pres / dias_reg) * 100.0, 1) if dias_reg > 0 else 100.0
+            pontualidade_pct = round((dias_pont / dias_reg) * 100.0, 1) if dias_reg > 0 else 100.0
+
+            vd = vendas_map.get(mat, {})
+            qtd_v = int(vd.get("qtd_vendas") or 0)
+            fat = round(float(vd.get("faturamento") or 0.0), 2)
+            ticket = round(fat / qtd_v, 2) if qtd_v > 0 else 0.0
+            qtd_canc = canc_map.get(mat, 0)
+            acoes_po = po_map.get(mat, 0)
+            qtd_prem = prem_map.get(mat, 0)
+            eq = equipe_map.get(mat, {"tamanho": 0, "vendas": 0, "faturamento": 0.0, "cancelamentos": 0})
+            lib_dec = lib_map.get(mat, 0)
+
+            # Score de Merito (0 a 100):
+            #   - 50 pts: Assiduidade (penalidade maior em falta injustificada)
+            #   - 15 pts: Pontualidade (sem atrasos)
+            #   - 25 pts: Produtividade conforme funcao:
+            #       * Operador de Caixa -> vendas diretas no PDV
+            #       * Supervisor / Gestor -> desempenho da equipe subordinada (REPORTA_PARA) + governanca/liberacoes
+            #       * Compras/Estoque/Fin -> acoes em POs
+            #   - 10 pts: Qualidade operacional (zero cancelamentos proprios ou baixa taxa na equipe)
+            pts_assid = max(0.0, (assid_pct / 100.0) * 50.0 - fi * 5.0)
+            pts_pont = max(0.0, 15.0 - atrasos * 4.0)
+            ratio_v = (fat / max_fat_global) if max_fat_global > 0 else 0.0
+            ratio_po = (acoes_po / max_po_global) if max_po_global > 0 else 0.0
+            ratio_eq = (eq["faturamento"] / max_eq_fat_global) if eq["faturamento"] > 0 and max_eq_fat_global > 0 else 0.0
+            ratio_lib = (lib_dec / max_lib_global) if lib_dec > 0 and max_lib_global > 0 else 0.0
+            ratio_lider = (ratio_eq * 0.75 + ratio_lib * 0.25) if (eq["faturamento"] > 0 or lib_dec > 0) else 0.0
+            pts_prod = round(max(ratio_v, ratio_po, ratio_lider) * 25.0, 1)
+            pts_qual = max(0.0, 10.0 - qtd_canc * 2.5)
+            score = round(min(100.0, pts_assid + pts_pont + pts_prod + pts_qual), 1)
+
+            badges = []
+            if dias_reg > 0 and tot_faltas == 0:
+                badges.append("🏅 Nunca Faltou")
+            if dias_reg > 0 and tot_faltas == 0 and atrasos == 0:
+                badges.append("⏰ 100% Pontual")
+            if qtd_v > 0 and qtd_canc == 0:
+                badges.append("✅ Zero Cancelamentos")
+            if eq["tamanho"] > 0 and eq["faturamento"] > 0:
+                badges.append("👥 Líder de Equipe")
+            if lib_dec >= 2:
+                badges.append("🛡️ Gestão PDV")
+            if acoes_po >= 3:
+                badges.append("📋 Destaque Compras")
+
+            # Filtros numericos combinados
+            if qtd_v < int(min_vendas or 0):
+                continue
+            if max_faltas is not None and str(max_faltas).strip() != "" and tot_faltas > int(max_faltas):
+                continue
+            if assid_pct < float(min_assiduidade or 0.0):
+                continue
+            if pontualidade_pct < float(min_pontualidade or 0.0):
+                continue
+
+            # Filtros de preset
+            if preset == "nunca_faltou" and not (dias_reg > 0 and tot_faltas == 0):
+                continue
+            if preset == "pontual_100" and not (dias_reg > 0 and tot_faltas == 0 and atrasos == 0):
+                continue
+            if preset == "top_vendas" and qtd_v <= 0:
+                continue
+            if preset == "zero_cancelamentos" and not (qtd_v > 0 and qtd_canc == 0):
+                continue
+
+            lista.append({
+                "matricula": mat,
+                "funcionario_id": fn["funcionario_id"],
+                "nome": fn["nome"],
+                "cargo": fn["cargo"],
+                "data_admissao": _formatar_data_br(fn.get("data_admissao")),
+                "dias_registrados": dias_reg,
+                "dias_presentes": dias_pres,
+                "dias_pontuais": dias_pont,
+                "atrasos": atrasos,
+                "minutos_atraso": min_atraso,
+                "faltas_justificadas": fj,
+                "faltas_injustificadas": fi,
+                "total_faltas": tot_faltas,
+                "assiduidade_pct": assid_pct,
+                "pontualidade_pct": pontualidade_pct,
+                "minutos_trabalhados": int(pt.get("min_trabalhados") or 0),
+                "horas_trabalhadas_texto": _formatar_minutos_hm(pt.get("min_trabalhados") or 0),
+                "banco_horas_min": int(pt.get("banco_horas_min") or 0),
+                "banco_horas_texto": _formatar_minutos_hm(pt.get("banco_horas_min") or 0, com_sinal=True),
+                "qtd_vendas": qtd_v,
+                "faturamento": fat,
+                "ticket_medio": ticket,
+                "qtd_cancelamentos": qtd_canc,
+                "acoes_po": acoes_po,
+                "equipe_tamanho": eq["tamanho"],
+                "equipe_vendas": eq["vendas"],
+                "equipe_faturamento": eq["faturamento"],
+                "equipe_cancelamentos": eq["cancelamentos"],
+                "liberacoes_decididas": lib_dec,
+                "qtd_premiacoes": qtd_prem,
+                "score_merito": score,
+                "badges": badges,
+            })
+
+        # Ordenacao inteligente conforme preset escolhido
+        if preset == "top_vendas":
+            lista.sort(key=lambda x: (-x["faturamento"], -x["qtd_vendas"], -x["score_merito"]))
+        elif preset in ("nunca_faltou", "pontual_100"):
+            lista.sort(key=lambda x: (-x["assiduidade_pct"], x["atrasos"], -x["score_merito"], -x["faturamento"]))
+        elif preset == "zero_cancelamentos":
+            lista.sort(key=lambda x: (x["qtd_cancelamentos"], -x["qtd_vendas"], -x["score_merito"]))
+        else:
+            lista.sort(key=lambda x: (-x["score_merito"], -x["assiduidade_pct"], -x["faturamento"]))
+
+        # Marca badge de Top Vendas para o maior faturamento
+        if lista:
+            top_v = max(lista, key=lambda x: x["faturamento"])
+            if top_v["faturamento"] > 0 and "💰 Top Vendas" not in top_v["badges"]:
+                top_v["badges"].insert(0, "💰 Top Vendas")
+
+        cargos_disp = sorted({fn["cargo"] for fn in funcs if fn["cargo"] and fn["cargo"] != "--"})
+        return {"ranking": lista, "cargos": cargos_disp, "total_encontrados": len(lista)}
+
+    def autenticar_para_ponto(self, matricula="", senha="", cartao_magnetico=""):
+        """Autentica qualquer funcionario ATIVO via Matricula+Senha ou Cartao Magnetico/Cracha para bater ponto."""
+        rows = self.executar_query(
+            """
+            MATCH (:FuncionarioAtivO)-[:IS_FUNCIONARIO_ATIVO]->(f:Funcionario)-[:TEM_PESSOA]->(p:Pessoa)
+            OPTIONAL MATCH (c:Cargo)-[:CARGO_ATIVO]->(f)
+            RETURN f.Matricula AS matricula,
+                   f.FuncionarioID AS funcionario_id,
+                   p.NomeCompleto AS nome,
+                   coalesce(c.NomeCargo, '--') AS cargo,
+                   f.SenhaHash AS senha_hash,
+                   coalesce(f.CargaHorariaDiariaMin, 480) AS carga_diaria_min,
+                   coalesce(f.HorarioEntradaPrevisto, '08:00') AS horario_entrada_previsto
+            """
+        ) or []
+
+        cartao_raw = (cartao_magnetico or "").strip()
+        if cartao_raw:
+            cartao_limpo = re.sub(r"^(?:card[:\-]?|cracha[:\-]?|[;%]+)", "", cartao_raw, flags=re.IGNORECASE)
+            cartao_limpo = re.sub(r"[?=\s]+$", "", cartao_limpo).strip().lower()
+            if cartao_limpo:
+                for r in rows:
+                    if cartao_limpo in ((r["matricula"] or "").strip().lower(), (r["funcionario_id"] or "").strip().lower()):
+                        return {
+                            "matricula": r["matricula"],
+                            "nome": r["nome"],
+                            "cargo": r["cargo"],
+                            "carga_diaria_min": int(r["carga_diaria_min"] or 480),
+                            "horario_entrada_previsto": r["horario_entrada_previsto"] or "08:00",
+                            "metodo": "cartao_magnetico",
+                        }
+
+        mat_limpa = (matricula or "").strip().lower()
+        senha_limpa = (senha or "").strip()
+        if mat_limpa and senha_limpa:
+            for r in rows:
+                if (r["matricula"] or "").strip().lower() == mat_limpa and self.verificar_senha(senha_limpa, r["senha_hash"]):
+                    return {
+                        "matricula": r["matricula"],
+                        "nome": r["nome"],
+                        "cargo": r["cargo"],
+                        "carga_diaria_min": int(r["carga_diaria_min"] or 480),
+                        "horario_entrada_previsto": r["horario_entrada_previsto"] or "08:00",
+                        "metodo": "senha",
+                    }
+        return None
+
+    def consultar_ponto_hoje(self, matricula, data_ref=None):
+        """Retorna as 4 batidas de hoje, tempo trabalhado ao vivo, carga contratual, proxima batida e banco de horas do mes."""
+        dt_hoje = data_ref or datetime.date.today()
+        dt_iso = dt_hoje.isoformat()
+        mes_ini = dt_hoje.replace(day=1).isoformat()
+        pid = f"PNT-{matricula}-{dt_iso.replace('-', '')}"
+
+        res = self.executar_query(
+            """
+            MATCH (:FuncionarioAtivO)-[:IS_FUNCIONARIO_ATIVO]->(f:Funcionario {Matricula: $mat})-[:TEM_PESSOA]->(p:Pessoa)
+            OPTIONAL MATCH (c:Cargo)-[:CARGO_ATIVO]->(f)
+            OPTIONAL MATCH (f)-[:REGISTROU_PONTO]->(rp:RegistroPonto {PontoID: $pid})
+            OPTIONAL MATCH (f)-[:REGISTROU_PONTO]->(rpm:RegistroPonto)
+            WHERE rpm.Data >= date($mes_ini)
+            WITH f, p, c, rp, sum(coalesce(rpm.SaldoMinutos, 0)) AS banco_mes_min,
+                 sum(coalesce(rpm.MinutosTrabalhados, 0)) AS trab_mes_min
+            RETURN f.Matricula AS matricula,
+                   p.NomeCompleto AS nome,
+                   coalesce(c.NomeCargo, '--') AS cargo,
+                   coalesce(f.CargaHorariaDiariaMin, 480) AS carga_diaria_min,
+                   coalesce(f.HorarioEntradaPrevisto, '08:00') AS horario_entrada_previsto,
+                   rp.PontoID AS ponto_id,
+                   rp.Tipo AS tipo,
+                   coalesce(rp.MinutosAtraso, 0) AS minutos_atraso,
+                   coalesce(rp.Observacao, '') AS observacao,
+                   toString(rp.HoraEntrada) AS hora_entrada_iso,
+                   toString(rp.HoraSaidaIntervalo) AS hora_saida_int_iso,
+                   toString(rp.HoraRetornoIntervalo) AS hora_retorno_int_iso,
+                   toString(rp.HoraSaida) AS hora_saida_iso,
+                   rp.MinutosTrabalhados AS min_trab_gravado,
+                   rp.MinutosIntervalo AS min_int_gravado,
+                   rp.SaldoMinutos AS saldo_gravado,
+                   coalesce(rp.StatusJornada, 'NaoIniciada') AS status_jornada,
+                   toInteger(coalesce(banco_mes_min, 0)) AS banco_mes_min,
+                   toInteger(coalesce(trab_mes_min, 0)) AS trab_mes_min
+            """,
+            {"mat": matricula, "pid": pid, "mes_ini": mes_ini},
+        )
+        if not res:
+            return None
+        r = res[0]
+        carga = int(r["carga_diaria_min"] or 480)
+        agora = datetime.datetime.now()
+        dt_e = _parse_iso_dt_local(r.get("hora_entrada_iso"))
+        dt_si = _parse_iso_dt_local(r.get("hora_saida_int_iso"))
+        dt_ri = _parse_iso_dt_local(r.get("hora_retorno_int_iso"))
+        dt_s = _parse_iso_dt_local(r.get("hora_saida_iso"))
+
+        # Calcula minutos trabalhados ao vivo ou consolidados
+        min_trab = 0
+        min_int = int(r.get("min_int_gravado") or 0)
+        if dt_e and dt_s:
+            min_trab = int(r.get("min_trab_gravado") or 0)
+            if min_trab <= 0:
+                if dt_si and dt_ri:
+                    min_int = max(0, int((dt_ri - dt_si).total_seconds() // 60))
+                    min_trab = max(0, int((dt_si - dt_e).total_seconds() // 60) + int((dt_s - dt_ri).total_seconds() // 60))
+                else:
+                    min_trab = max(0, int((dt_s - dt_e).total_seconds() // 60))
+        elif dt_e and dt_si and dt_ri:
+            min_int = max(0, int((dt_ri - dt_si).total_seconds() // 60))
+            min_trab = max(0, int((dt_si - dt_e).total_seconds() // 60) + int((agora - dt_ri).total_seconds() // 60))
+        elif dt_e and dt_si:
+            min_trab = max(0, int((dt_si - dt_e).total_seconds() // 60))
+            min_int = max(0, int((agora - dt_si).total_seconds() // 60))
+        elif dt_e:
+            min_trab = max(0, int((agora - dt_e).total_seconds() // 60))
+
+        # Determina proxima batida esperada
+        status_j = r.get("status_jornada") or "NaoIniciada"
+        if not dt_e:
+            proxima = "ENTRADA"
+            status_j = "Falta" if r.get("tipo") in ("FaltaJustificada", "FaltaInjustificada") else "NaoIniciada"
+        elif dt_s:
+            proxima = "CONCLUIDO"
+            status_j = "Concluida"
+        elif dt_si and not dt_ri:
+            proxima = "RETORNO_INTERVALO"
+            status_j = "EmIntervalo"
+        elif dt_ri and not dt_s:
+            proxima = "SAIDA"
+            status_j = "Retornou"
+        else:
+            proxima = "SAIDA_INTERVALO"
+            status_j = "Aberta"
+
+        restantes = max(0, carga - min_trab)
+        saldo_dia = int(r["saldo_gravado"]) if r.get("saldo_gravado") is not None else (min_trab - carga if dt_s else 0)
+        progresso_pct = min(100, int(round((min_trab / carga) * 100))) if carga > 0 else 0
+
+        return {
+            "matricula": r["matricula"],
+            "nome": r["nome"],
+            "cargo": r["cargo"],
+            "data": _formatar_data_br(dt_iso),
+            "carga_diaria_min": carga,
+            "carga_diaria_texto": _formatar_minutos_hm(carga),
+            "horario_entrada_previsto": r["horario_entrada_previsto"],
+            "status_jornada": status_j,
+            "entrada_batida": dt_e is not None,
+            "proxima_batida": proxima,
+            "pode_sair_direto": (dt_e is not None and dt_si is None and dt_s is None),
+            "hora_entrada": _formatar_hora_hhmm(r.get("hora_entrada_iso")),
+            "hora_saida_intervalo": _formatar_hora_hhmm(r.get("hora_saida_int_iso")),
+            "hora_retorno_intervalo": _formatar_hora_hhmm(r.get("hora_retorno_int_iso")),
+            "hora_saida": _formatar_hora_hhmm(r.get("hora_saida_iso")),
+            "minutos_trabalhados": min_trab,
+            "trabalhado_texto": _formatar_minutos_hm(min_trab),
+            "minutos_intervalo": min_int,
+            "intervalo_texto": _formatar_minutos_hm(min_int),
+            "minutos_restantes": restantes,
+            "restantes_texto": _formatar_minutos_hm(restantes),
+            "progresso_pct": progresso_pct,
+            "minutos_atraso": int(r.get("minutos_atraso") or 0),
+            "saldo_dia_min": saldo_dia,
+            "saldo_dia_texto": _formatar_minutos_hm(saldo_dia, com_sinal=True),
+            "banco_horas_mes_min": int(r.get("banco_mes_min") or 0),
+            "banco_horas_mes_texto": _formatar_minutos_hm(r.get("banco_mes_min") or 0, com_sinal=True),
+            "trabalhado_mes_texto": _formatar_minutos_hm(r.get("trab_mes_min") or 0),
+        }
+
+    def registrar_batida_ponto(
+        self,
+        matricula,
+        tipo_batida="",
+        observacao="",
+        confirmar_saida_antecipada=False,
+        agora_override=None,
+    ):
+        """
+        Registra uma das 4 batidas reais no (:RegistroPonto) de hoje:
+          ENTRADA -> SAIDA_INTERVALO -> RETORNO_INTERVALO -> SAIDA
+        Calcula atraso CLT (10 min tolerancia), minutos trabalhados e Banco de Horas (SaldoMinutos).
+        """
+        estado = self.consultar_ponto_hoje(matricula, data_ref=agora_override.date() if agora_override else None)
+        if not estado:
+            return {"erro": f"Funcionário ativo '{matricula}' não localizado."}
+
+        acao = (tipo_batida or "").strip().upper() or estado["proxima_batida"]
+        if acao == "CONCLUIDO":
+            return {"erro": f"A jornada de hoje ({estado['data']}) já foi concluída com saída às {estado['hora_saida']}."}
+        if acao not in ("ENTRADA", "SAIDA_INTERVALO", "RETORNO_INTERVALO", "SAIDA"):
+            return {"erro": f"Tipo de batida inválido: '{acao}'. Use ENTRADA, SAIDA_INTERVALO, RETORNO_INTERVALO ou SAIDA."}
+
+        # Validacao da ordem cronologica
+        if acao == "ENTRADA" and estado["entrada_batida"]:
+            return {"erro": f"Entrada de hoje já registrada às {estado['hora_entrada']}."}
+        if acao in ("SAIDA_INTERVALO", "RETORNO_INTERVALO", "SAIDA") and not estado["entrada_batida"]:
+            return {"erro": "Registre primeiro a batida de ENTRADA antes de prosseguir."}
+        if acao == "SAIDA_INTERVALO" and estado["hora_saida_intervalo"]:
+            return {"erro": f"Saída para intervalo já registrada às {estado['hora_saida_intervalo']}."}
+        if acao == "RETORNO_INTERVALO":
+            if not estado["hora_saida_intervalo"]:
+                return {"erro": "Registre primeiro a SAÍDA PARA INTERVALO."}
+            if estado["hora_retorno_intervalo"]:
+                return {"erro": f"Retorno do intervalo já registrado às {estado['hora_retorno_intervalo']}."}
+        if acao == "SAIDA":
+            if estado["hora_saida"]:
+                return {"erro": f"Saída final de hoje já registrada às {estado['hora_saida']}."}
+            if estado["hora_saida_intervalo"] and not estado["hora_retorno_intervalo"]:
+                return {"erro": "Você está em intervalo! Registre o RETORNO DO INTERVALO antes da Saída Final."}
+
+        agora_local = agora_override or datetime.datetime.now().replace(microsecond=0)
+        dt_iso = agora_local.date().isoformat()
+        ts_iso = agora_local.strftime("%Y-%m-%dT%H:%M:%S-03:00")
+        pid = f"PNT-{matricula}-{dt_iso.replace('-', '')}"
+        carga = estado["carga_diaria_min"]
+        obs_txt = (observacao or "").strip()
+
+        if acao == "ENTRADA":
+            h_prev = estado["horario_entrada_previsto"] or "08:00"
+            try:
+                hp, mp = map(int, h_prev.split(":"))
+            except Exception:
+                hp, mp = 8, 0
+            dt_prev = agora_local.replace(hour=hp, minute=mp, second=0, microsecond=0)
+            diff_min = int((agora_local - dt_prev).total_seconds() // 60)
+            atraso = diff_min if diff_min > 10 else 0  # tolerancia CLT 10 min
+            tipo_ponto = "Atraso" if atraso > 0 else "Presente"
+            self.executar_query(
+                """
+                MATCH (f:Funcionario {Matricula: $mat})
+                MERGE (rp:RegistroPonto {PontoID: $pid})
+                SET rp.Data = date($dt),
+                    rp.Tipo = $tipo,
+                    rp.MinutosAtraso = toInteger($atraso),
+                    rp.HoraEntrada = datetime($ts),
+                    rp.CargaPrevistaMin = toInteger($carga),
+                    rp.MinutosTrabalhados = 0,
+                    rp.MinutosIntervalo = 0,
+                    rp.SaldoMinutos = 0,
+                    rp.StatusJornada = 'Aberta',
+                    rp.Observacao = CASE WHEN $obs <> '' THEN $obs ELSE coalesce(rp.Observacao, 'Ponto eletrônico') END
+                MERGE (f)-[:REGISTROU_PONTO]->(rp)
+                """,
+                {"mat": matricula, "pid": pid, "dt": dt_iso, "tipo": tipo_ponto, "atraso": atraso, "ts": ts_iso, "carga": carga, "obs": obs_txt},
+            )
+            novo = self.consultar_ponto_hoje(matricula, data_ref=agora_local.date())
+            aviso_atr = f" (atraso de {atraso} min em relação às {h_prev})" if atraso > 0 else " (no horário!)"
+            return {"acao": acao, "mensagem": f"🟢 Entrada registrada às {novo['hora_entrada']}{aviso_atr}.", "ponto": novo}
+
+        if acao == "SAIDA_INTERVALO":
+            self.executar_query(
+                """
+                MATCH (:Funcionario {Matricula: $mat})-[:REGISTROU_PONTO]->(rp:RegistroPonto {PontoID: $pid})
+                SET rp.HoraSaidaIntervalo = datetime($ts),
+                    rp.StatusJornada = 'EmIntervalo',
+                    rp.Observacao = CASE WHEN $obs <> '' THEN $obs ELSE rp.Observacao END
+                """,
+                {"mat": matricula, "pid": pid, "ts": ts_iso, "obs": obs_txt},
+            )
+            novo = self.consultar_ponto_hoje(matricula, data_ref=agora_local.date())
+            return {"acao": acao, "mensagem": f"☕ Saída para intervalo registrada às {novo['hora_saida_intervalo']}. Bom descanso!", "ponto": novo}
+
+        if acao == "RETORNO_INTERVALO":
+            self.executar_query(
+                """
+                MATCH (:Funcionario {Matricula: $mat})-[:REGISTROU_PONTO]->(rp:RegistroPonto {PontoID: $pid})
+                SET rp.HoraRetornoIntervalo = datetime($ts),
+                    rp.MinutosIntervalo = toInteger(duration.inSeconds(rp.HoraSaidaIntervalo, datetime($ts)).seconds / 60),
+                    rp.StatusJornada = 'Retornou',
+                    rp.Observacao = CASE WHEN $obs <> '' THEN $obs ELSE rp.Observacao END
+                """,
+                {"mat": matricula, "pid": pid, "ts": ts_iso, "obs": obs_txt},
+            )
+            novo = self.consultar_ponto_hoje(matricula, data_ref=agora_local.date())
+            return {"acao": acao, "mensagem": f"🔁 Retorno do intervalo registrado às {novo['hora_retorno_intervalo']} (intervalo de {novo['intervalo_texto']}).", "ponto": novo}
+
+        # SAIDA FINAL: calcula exatamente os minutos trabalhados e valida carga horaria contratual
+        calc = self.executar_query(
+            """
+            MATCH (:Funcionario {Matricula: $mat})-[:REGISTROU_PONTO]->(rp:RegistroPonto {PontoID: $pid})
+            WITH rp, datetime($ts) AS dt_fim
+            WITH rp, dt_fim,
+                 CASE
+                     WHEN rp.HoraSaidaIntervalo IS NOT NULL AND rp.HoraRetornoIntervalo IS NOT NULL THEN
+                         toInteger(duration.inSeconds(rp.HoraEntrada, rp.HoraSaidaIntervalo).seconds / 60)
+                         + toInteger(duration.inSeconds(rp.HoraRetornoIntervalo, dt_fim).seconds / 60)
+                     ELSE
+                         toInteger(duration.inSeconds(rp.HoraEntrada, dt_fim).seconds / 60)
+                 END AS min_trab_raw,
+                 CASE
+                     WHEN rp.HoraSaidaIntervalo IS NOT NULL AND rp.HoraRetornoIntervalo IS NOT NULL THEN
+                         toInteger(duration.inSeconds(rp.HoraSaidaIntervalo, rp.HoraRetornoIntervalo).seconds / 60)
+                     ELSE 0
+                 END AS min_int_raw
+            RETURN CASE WHEN min_trab_raw < 0 THEN 0 ELSE min_trab_raw END AS min_trab,
+                   CASE WHEN min_int_raw < 0 THEN 0 ELSE min_int_raw END AS min_int,
+                   coalesce(rp.CargaPrevistaMin, toInteger($carga)) AS carga_prev
+            """,
+            {"mat": matricula, "pid": pid, "ts": ts_iso, "carga": carga},
+        )
+        c_row = calc[0]
+        min_trab = int(c_row["min_trab"] or 0)
+        min_int = int(c_row["min_int"] or 0)
+        carga_prev = int(c_row["carga_prev"] or carga)
+        saldo = min_trab - carga_prev
+
+        if saldo < 0 and not confirmar_saida_antecipada:
+            faltam = abs(saldo)
+            return {
+                "aviso_antecipada": True,
+                "faltam_min": faltam,
+                "faltam_texto": _formatar_minutos_hm(faltam),
+                "trabalhado_min": min_trab,
+                "trabalhado_texto": _formatar_minutos_hm(min_trab),
+                "carga_texto": _formatar_minutos_hm(carga_prev),
+                "mensagem": (
+                    f"Atenção: você trabalhou {_formatar_minutos_hm(min_trab)} de {_formatar_minutos_hm(carga_prev)} "
+                    f"(faltam {_formatar_minutos_hm(faltam)} para completar a carga contratual). "
+                    "Deseja confirmar a saída antecipada e lançar o débito no Banco de Horas?"
+                ),
+            }
+
+        obs_final = obs_txt or (f"Saída antecipada ({_formatar_minutos_hm(saldo, com_sinal=True)})" if saldo < 0 else "Jornada concluída")
+        self.executar_query(
+            """
+            MATCH (:Funcionario {Matricula: $mat})-[:REGISTROU_PONTO]->(rp:RegistroPonto {PontoID: $pid})
+            SET rp.HoraSaida = datetime($ts),
+                rp.MinutosTrabalhados = toInteger($min_trab),
+                rp.MinutosIntervalo = toInteger($min_int),
+                rp.CargaPrevistaMin = toInteger($carga_prev),
+                rp.SaldoMinutos = toInteger($saldo),
+                rp.StatusJornada = 'Concluida',
+                rp.Observacao = $obs
+            """,
+            {"mat": matricula, "pid": pid, "ts": ts_iso, "min_trab": min_trab, "min_int": min_int, "carga_prev": carga_prev, "saldo": saldo, "obs": obs_final},
+        )
+        novo = self.consultar_ponto_hoje(matricula, data_ref=agora_local.date())
+        return {
+            "acao": acao,
+            "mensagem": (
+                f"🔴 Saída registrada às {novo['hora_saida']}! Trabalhado: {novo['trabalhado_texto']} / "
+                f"{novo['carga_diaria_texto']} · Saldo do dia: {novo['saldo_dia_texto']}."
+            ),
+            "ponto": novo,
+        }
+
+    def registrar_ponto_funcionario(self, matricula_alvo, data_str, tipo, minutos_atraso=0, observacao=""):
+        """Registra ou atualiza o ponto (:RegistroPonto) de um funcionario ativo em determinada data (lancamento gerencial)."""
+        tipos_validos = ("Presente", "Atraso", "FaltaJustificada", "FaltaInjustificada")
+        if tipo not in tipos_validos:
+            return {"erro": f"Tipo inválido. Use: {', '.join(tipos_validos)}."}
+        dt_iso = _parse_data_validade(data_str) or datetime.date.today().isoformat()
+        if data_str and data_str.strip() and not _parse_data_validade(data_str):
+            return {"erro": "Data inválida. Use DD/MM/AAAA ou AAAA-MM-DD."}
+        mins = int(minutos_atraso or 0) if tipo == "Atraso" else 0
+        pid = f"PNT-{matricula_alvo}-{dt_iso.replace('-', '')}"
+        eh_falta = tipo in ("FaltaJustificada", "FaltaInjustificada")
+
+        res = self.executar_query(
+            """
+            MATCH (:FuncionarioAtivO)-[:IS_FUNCIONARIO_ATIVO]->(f:Funcionario {Matricula: $mat})-[:TEM_PESSOA]->(p:Pessoa)
+            WITH f, p, coalesce(f.CargaHorariaDiariaMin, 480) AS carga
+            MERGE (rp:RegistroPonto {PontoID: $pid})
+            SET rp.Data = date($dt),
+                rp.Tipo = $tipo,
+                rp.MinutosAtraso = toInteger($mins),
+                rp.Observacao = $obs,
+                rp.CargaPrevistaMin = coalesce(rp.CargaPrevistaMin, carga),
+                rp.MinutosTrabalhados = CASE WHEN $eh_falta THEN 0 ELSE coalesce(rp.MinutosTrabalhados, carga - toInteger($mins)) END,
+                rp.SaldoMinutos = CASE
+                    WHEN $tipo = 'FaltaInjustificada' THEN -carga
+                    WHEN $tipo = 'FaltaJustificada' THEN 0
+                    ELSE coalesce(rp.SaldoMinutos, -toInteger($mins))
+                END,
+                rp.StatusJornada = CASE WHEN $eh_falta THEN 'Falta' ELSE coalesce(rp.StatusJornada, 'Concluida') END
+            MERGE (f)-[:REGISTROU_PONTO]->(rp)
+            RETURN rp.PontoID AS ponto_id, p.NomeCompleto AS nome, toString(rp.Data) AS data, rp.Tipo AS tipo
+            """,
+            {"mat": matricula_alvo, "pid": pid, "dt": dt_iso, "tipo": tipo, "mins": mins, "obs": (observacao or "").strip(), "eh_falta": eh_falta},
+        )
+        if not res:
+            return {"erro": f"Funcionário ativo '{matricula_alvo}' não encontrado."}
+        row = res[0]
+        row["data"] = _formatar_data_br(row["data"])
+        return row
+
+    def listar_historico_ponto(self, matricula="", limite=80):
+        rows = self.executar_query(
+            """
+            MATCH (:FuncionarioAtivO)-[:IS_FUNCIONARIO_ATIVO]->(f:Funcionario)-[:TEM_PESSOA]->(p:Pessoa)
+            MATCH (f)-[:REGISTROU_PONTO]->(rp:RegistroPonto)
+            WHERE $mat = '' OR f.Matricula = $mat
+            RETURN rp.PontoID AS ponto_id,
+                   f.Matricula AS matricula,
+                   p.NomeCompleto AS nome,
+                   toString(rp.Data) AS data,
+                   rp.Tipo AS tipo,
+                   rp.MinutosAtraso AS minutos_atraso,
+                   toString(rp.HoraEntrada) AS hora_entrada,
+                   toString(rp.HoraSaidaIntervalo) AS hora_saida_intervalo,
+                   toString(rp.HoraRetornoIntervalo) AS hora_retorno_intervalo,
+                   toString(rp.HoraSaida) AS hora_saida,
+                   coalesce(rp.MinutosTrabalhados, 0) AS minutos_trabalhados,
+                   coalesce(rp.CargaPrevistaMin, f.CargaHorariaDiariaMin, 480) AS carga_prevista_min,
+                   coalesce(rp.SaldoMinutos, 0) AS saldo_minutos,
+                   coalesce(rp.StatusJornada, 'Concluida') AS status_jornada,
+                   coalesce(rp.Observacao, '') AS observacao
+            ORDER BY rp.Data DESC, p.NomeCompleto ASC
+            LIMIT toInteger($lim)
+            """,
+            {"mat": (matricula or "").strip(), "lim": int(limite or 80)},
+        ) or []
+        for r in rows:
+            r["data"] = _formatar_data_br(r.get("data"))
+            r["hora_entrada"] = _formatar_hora_hhmm(r.get("hora_entrada"))
+            r["hora_saida_intervalo"] = _formatar_hora_hhmm(r.get("hora_saida_intervalo"))
+            r["hora_retorno_intervalo"] = _formatar_hora_hhmm(r.get("hora_retorno_intervalo"))
+            r["hora_saida"] = _formatar_hora_hhmm(r.get("hora_saida"))
+            r["trabalhado_texto"] = _formatar_minutos_hm(r.get("minutos_trabalhados") or 0)
+            r["carga_texto"] = _formatar_minutos_hm(r.get("carga_prevista_min") or 480)
+            r["saldo_texto"] = _formatar_minutos_hm(r.get("saldo_minutos") or 0, com_sinal=True)
+        return rows
+
+    def obter_resumo_banco_horas(self, dias=30):
+        corte = (datetime.date.today() - datetime.timedelta(days=int(dias or 30))).isoformat()
+        rows = self.executar_query(
+            """
+            MATCH (:FuncionarioAtivO)-[:IS_FUNCIONARIO_ATIVO]->(f:Funcionario)-[:TEM_PESSOA]->(p:Pessoa)
+            OPTIONAL MATCH (c:Cargo)-[:CARGO_ATIVO]->(f)
+            OPTIONAL MATCH (f)-[:REGISTROU_PONTO]->(rp:RegistroPonto)
+            WHERE rp IS NULL OR rp.Data >= date($corte)
+            RETURN f.Matricula AS matricula,
+                   p.NomeCompleto AS nome,
+                   coalesce(c.NomeCargo, '--') AS cargo,
+                   coalesce(f.CargaHorariaDiariaMin, 480) AS carga_diaria_min,
+                   coalesce(f.HorarioEntradaPrevisto, '08:00') AS horario_entrada_previsto,
+                   count(rp) AS dias_registrados,
+                   sum(coalesce(rp.MinutosTrabalhados, 0)) AS minutos_trabalhados,
+                   sum(coalesce(rp.SaldoMinutos, 0)) AS saldo_minutos
+            ORDER BY saldo_minutos DESC, p.NomeCompleto ASC
+            """,
+            {"corte": corte},
+        ) or []
+        for r in rows:
+            r["carga_texto"] = _formatar_minutos_hm(r["carga_diaria_min"])
+            r["trabalhado_texto"] = _formatar_minutos_hm(r["minutos_trabalhados"])
+            r["saldo_texto"] = _formatar_minutos_hm(r["saldo_minutos"], com_sinal=True)
+        return rows
+
+    def conceder_premiacao(self, matricula_premiado, matricula_gerente, categoria, descricao, valor_bonus=0.0):
+        """Grava uma premiacao imutavel (:Premiacao — Never Delete) ligando premiado e gerente."""
+        if not descricao or not descricao.strip():
+            return {"erro": "Informe o motivo/descrição da premiação."}
+        pm_id = f"PREM-{datetime.date.today().strftime('%Y%m')}-{str(uuid.uuid4())[:4].upper()}"
+        res = self.executar_query(
+            """
+            MATCH (:FuncionarioAtivO)-[:IS_FUNCIONARIO_ATIVO]->(f:Funcionario {Matricula: $mat_p})-[:TEM_PESSOA]->(pes:Pessoa)
+            MATCH (:FuncionarioAtivO)-[:IS_FUNCIONARIO_ATIVO]->(g:Funcionario {Matricula: $mat_g})-[:TEM_PESSOA]->(gpes:Pessoa)
+            CREATE (pm:Premiacao {
+                PremiacaoID: $pm_id,
+                DataHora: datetime(),
+                Categoria: $cat,
+                Descricao: $desc,
+                ValorBonus: toFloat($bonus)
+            })
+            CREATE (pm)-[:PREMIOU_FUNCIONARIO]->(f)
+            CREATE (pm)-[:PREMIADO_POR]->(g)
+            RETURN pm.PremiacaoID AS id, pes.NomeCompleto AS premiado, gpes.NomeCompleto AS gerente
+            """,
+            {
+                "mat_p": matricula_premiado,
+                "mat_g": matricula_gerente,
+                "pm_id": pm_id,
+                "cat": (categoria or "DestaqueGeral").strip(),
+                "desc": descricao.strip(),
+                "bonus": float(valor_bonus or 0.0),
+            },
+        )
+        if not res:
+            return {"erro": "Funcionário premiado ou gerente não localizado."}
+        return res[0]
+
+    def listar_premiacoes(self, ano=None):
+        ano_int = int(ano) if ano not in (None, "", 0, "0") else None
+        rows = self.executar_query(
+            """
+            MATCH (pm:Premiacao)-[:PREMIOU_FUNCIONARIO]->(f:Funcionario)-[:TEM_PESSOA]->(pes:Pessoa)
+            WHERE $ano IS NULL OR pm.DataHora.year = toInteger($ano)
+            OPTIONAL MATCH (c:Cargo)-[:CARGO_ATIVO]->(f)
+            MATCH (pm)-[:PREMIADO_POR]->(g:Funcionario)-[:TEM_PESSOA]->(gpes:Pessoa)
+            RETURN pm.PremiacaoID AS id,
+                   toString(pm.DataHora) AS data_hora,
+                   pm.Categoria AS categoria,
+                   pm.Descricao AS descricao,
+                   coalesce(pm.ValorBonus, 0.0) AS valor_bonus,
+                   f.Matricula AS matricula_premiado,
+                   pes.NomeCompleto AS nome_premiado,
+                   coalesce(c.NomeCargo, '--') AS cargo_premiado,
+                   g.Matricula AS matricula_gerente,
+                   gpes.NomeCompleto AS nome_gerente
+            ORDER BY pm.DataHora DESC
+            """,
+            {"ano": ano_int},
+        ) or []
+        for r in rows:
+            r["data_hora"] = _formatar_datahora(r.get("data_hora"))
+        return rows
 
 
 if __name__ == "__main__":

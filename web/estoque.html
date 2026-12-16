@@ -12,7 +12,7 @@
     <div style="display:flex; align-items:center; gap:12px;">
       <img src="/web/assets/markt-plus-icon.webp" alt="Markt-Plus" style="width:42px; height:42px; border-radius:10px;" />
       <div>
-        <h1>Gestão de Estoque (Modelo Graph-Native)</h1>
+        <h1>Controle do Estoque - Registro de Produtos</h1>
         <p class="subtitulo">Identidade · Relacionamentos (Setor, Fabricante, Fornecedor) · Isótopos de Estoque · Coleções de Estado</p>
       </div>
     </div>
@@ -22,7 +22,7 @@
   <main class="container">
     <div class="tabs">
       <button id="btn-tab-cad" class="tab-btn ativa" onclick="trocarAba('cadastro')">➕ Cadastrar Novo Produto</button>
-      <button id="btn-tab-edit" class="tab-btn" onclick="trocarAba('edicao')">🔍 Catálogo, Pesquisa &amp; Ficha Normalizada</button>
+      <button id="btn-tab-edit" class="tab-btn" onclick="trocarAba('edicao')">🔍 Estoque Geral</button>
     </div>
 
     <datalist id="lista-fabricantes"></datalist>
@@ -109,7 +109,7 @@
         </div>
 
         <div class="acoes-cadastro">
-          <button type="submit" class="btn-primario">Cadastrar Produto no Grafo</button>
+          <button type="submit" class="btn-primario">Cadastrar Produto no Sistema</button>
         </div>
       </form>
     </section>
@@ -291,6 +291,6 @@
     </section>
   </main>
 
-  <script src="/web/js/estoque.js?v=4"></script>
+  <script src="/web/js/estoque.js?v=5"></script>
 </body>
 </html>

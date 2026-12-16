@@ -6,3 +6,5 @@ cryptography
 qrcode
 pillow
 python-multipart
+pytest
+httpx

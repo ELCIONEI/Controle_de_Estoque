@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Markt-Plus — Sistema de Gestão</title>
   <link rel="icon" type="image/png" href="/web/assets/favicon.png" />
-  <link rel="stylesheet" href="/web/css/index.css" />
+  <link rel="stylesheet" href="/web/css/index.css?v=2" />
 </head>
 <body>
   <div id="bg-carrossel"></div>
@@ -16,7 +16,7 @@
       <div class="brand-login">
         <img src="/web/assets/markt-plus-icon.webp" alt="Markt-Plus" class="logo-login" />
         <h1>Markt-Plus</h1>
-        <p class="sub-login">Gestão Markt-Plus · Neo4j Graph-Native</p>
+        <p class="sub-login">Gestão Markt-Plus ·</p>
       </div>
       <div class="campo">
         <label for="matricula">Matrícula:</label>
@@ -27,6 +27,7 @@
         <input id="senha" type="password" placeholder="Digite sua senha" />
       </div>
       <button class="btn-entrar" onclick="fazerLogin()">Entrar</button>
+      <button type="button" class="btn-ponto-login" onclick="abrirModalPonto(false)">⏱️ Relógio de Ponto </button>
       <div id="erro-login"></div>
     </div>
   </section>
@@ -38,6 +39,7 @@
       <h1>Markt-Plus — Painel de Controle</h1>
       <p id="info-usuario"></p>
     </div>
+    <div id="barra-ponto-dash" class="barra-ponto-dash" style="display:none;"></div>
     <div class="grid-botoes" id="grid-botoes"></div>
     <button class="btn-sair" onclick="fazerLogout()">Sair / Logout</button>
   </section>
@@ -53,6 +55,70 @@
     </div>
   </div>
 
-  <script src="/web/js/index.js?v=4"></script>
+  <!-- MODAL: RELÓGIO DE PONTO ELETRÔNICO (4 BATIDAS + BANCO DE HORAS) -->
+  <div class="modal-bg" id="modal-ponto">
+    <div class="modal modal-ponto">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h2 style="margin:0;">⏱️ Relógio de Ponto — Markt-Plus</h2>
+        <button type="button" class="btn-fechar-x" onclick="fecharModalPonto()">✕</button>
+      </div>
+      <div class="relogio-digital" id="relogio-ponto-agora">--:--:--</div>
+      <div class="relogio-data" id="relogio-ponto-data">--</div>
+
+      <!-- IDENTIFICAÇÃO (MODO TOTEM NA TELA DE LOGIN) -->
+      <div id="ponto-auth-box" class="ponto-box">
+        <p style="font-size:13px; color:#b8c2d8; margin-bottom:10px;">
+          Identifique-se com <strong>Matrícula + Senha</strong> ou passe o <strong>Crachá / Cartão Magnético</strong>:
+        </p>
+        <div class="ponto-auth-grid">
+          <input id="ponto-mat" type="text" placeholder="Matrícula (ex: EST-001)" autocomplete="off" />
+          <input id="ponto-senha" type="password" placeholder="Senha" />
+        </div>
+        <div style="margin-top:8px;">
+          <input id="ponto-cartao" type="password" placeholder="💳 Ou passe o Crachá / Cartão Magnético (ex: EST-001)" autocomplete="off" />
+        </div>
+        <button type="button" class="btn-entrar" style="margin-top:10px;" onclick="identificarParaPonto()">🔍 Identificar Funcionário</button>
+        <div id="ponto-erro" style="color:#ff6b6b; font-size:13px; margin-top:8px; min-height:18px;"></div>
+      </div>
+
+      <!-- CARTÃO DO FUNCIONÁRIO + 4 BATIDAS -->
+      <div id="ponto-painel-box" class="ponto-box" style="display:none;">
+        <div class="ponto-func-head">
+          <div>
+            <strong id="pt-nome" style="font-size:16px; color:#fff;">--</strong>
+            <div id="pt-cargo" style="font-size:12px; color:#94a3b8;">--</div>
+          </div>
+          <div style="text-align:right;">
+            <span id="pt-banco-mes" class="pill-banco">Banco Mês: 0h00</span>
+            <div id="pt-carga-info" style="font-size:11px; color:#94a3b8; margin-top:4px;">Carga: --</div>
+          </div>
+        </div>
+
+        <div class="ponto-progresso-wrap">
+          <div class="ponto-progresso-labels">
+            <span id="pt-trab-txt">Trabalhado: 0h00</span>
+            <span id="pt-rest-txt">Faltam: 8h00</span>
+          </div>
+          <div class="ponto-progresso-bg"><div id="pt-progresso-fill" class="ponto-progresso-fill"></div></div>
+        </div>
+
+        <div class="batidas-grid">
+          <div class="batida-card" id="card-b1"><small>1. 🟢 Entrada</small><strong id="b-entrada">--:--</strong></div>
+          <div class="batida-card" id="card-b2"><small>2. ☕ Intervalo</small><strong id="b-sai-int">--:--</strong></div>
+          <div class="batida-card" id="card-b3"><small>3. 🔁 Retorno</small><strong id="b-ret-int">--:--</strong></div>
+          <div class="batida-card" id="card-b4"><small>4. 🔴 Saída</small><strong id="b-saida">--:--</strong></div>
+        </div>
+
+        <input id="ponto-obs" type="text" placeholder="Observação opcional (ex: consulta médica, hora extra autorizada...)" style="width:100%; padding:9px 10px; border-radius:8px; border:1px solid #3c4257; background:#141720; color:#fff; font-size:13px; margin-bottom:10px;" />
+
+        <div id="ponto-acoes" class="ponto-acoes"></div>
+        <div id="ponto-feedback" style="font-size:13px; margin-top:8px; min-height:18px;"></div>
+      </div>
+
+      <button class="btn-fechar-modal" style="margin-top:10px;" onclick="fecharModalPonto()">Fechar</button>
+    </div>
+  </div>
+
+  <script src="/web/js/index.js?v=6"></script>
 </body>
 </html>

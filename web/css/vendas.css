@@ -12,10 +12,40 @@ header h1 { font-size: 21px; }
   color: #fff; font-size: 14px; font-weight: bold; cursor: pointer;
 }
 
-.container { width: 100%; max-width: 1280px; margin: 20px auto; padding: 0 20px 36px; flex: 1; }
+.container { width: 100%; max-width: 1320px; margin: 20px auto; padding: 0 20px 36px; flex: 1; }
+
+/* Barra temporal unificada */
+.barra-periodo {
+  background: #272730; border: 1px solid #343442; border-radius: 12px;
+  padding: 14px 16px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 10px;
+}
+.periodo-topo { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+.periodo-controles { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.lbl-periodo { font-size: 13px; font-weight: bold; color: #aed6f1; }
+.ctrl-dinamico { display: inline-flex; align-items: center; gap: 6px; }
+.barra-periodo select, .barra-periodo input[type="date"] {
+  padding: 8px 10px; border-radius: 8px; border: 1px solid #444;
+  background: #18181f; color: #fff; font-size: 13px;
+}
+.periodo-acoes { display: flex; gap: 8px; align-items: center; }
+.periodo-atalhos { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.chip-btn {
+  padding: 5px 11px; border-radius: 16px; border: 1px solid #3f465c; background: #1a1b24;
+  color: #d6e4ff; font-size: 12px; cursor: pointer;
+}
+.chip-btn:hover { background: #1f6aa5; border-color: #3498db; color: #fff; }
+.badge-periodo {
+  margin-left: auto; padding: 4px 10px; border-radius: 14px; font-size: 12px; font-weight: bold;
+  background: rgba(52, 152, 219, 0.18); color: #85c1e9; border: 1px solid #2e86c1;
+}
+.badge-retencao {
+  padding: 4px 10px; border-radius: 14px; font-size: 12px; font-weight: bold;
+  background: rgba(243, 156, 18, 0.16); color: #f5b041; border: 1px solid #b9770e;
+}
 
 .kpi-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 18px; }
-@media (max-width: 960px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+.kpi-grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 12px; }
+@media (max-width: 960px) { .kpi-grid, .kpi-grid-4 { grid-template-columns: repeat(2, 1fr); } }
 .kpi-card {
   background: #272730; border: 1px solid #343442; border-radius: 10px; padding: 14px 16px;
 }
@@ -26,19 +56,19 @@ header h1 { font-size: 21px; }
 .kpi-valor.vermelho { color: #ec7063; }
 .kpi-valor.amarelo { color: #f5b041; }
 
-.tabs { display: flex; gap: 10px; margin-bottom: 16px; }
+.tabs { display: flex; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
 .tab-btn {
-  flex: 1; padding: 13px; border: none; border-radius: 10px; background: #272730;
-  color: #bbb; font-size: 15px; font-weight: bold; cursor: pointer;
+  flex: 1; min-width: 210px; padding: 13px; border: none; border-radius: 10px; background: #272730;
+  color: #bbb; font-size: 14px; font-weight: bold; cursor: pointer;
 }
 .tab-btn.ativa { background: #1f6aa5; color: #fff; }
 .painel { background: #272730; border-radius: 12px; padding: 20px; display: none; }
 .painel.ativa { display: block; }
 
 .barra-filtros { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 10px; margin-bottom: 14px; }
-.barra-filtros-canc { display: flex; gap: 10px; margin-bottom: 14px; }
-@media (max-width: 860px) { .barra-filtros { grid-template-columns: 1fr; } }
-.barra-filtros input, .barra-filtros select, .barra-filtros-canc select {
+.barra-filtros-canc { display: grid; grid-template-columns: 2fr 1fr auto; gap: 10px; margin-bottom: 14px; }
+@media (max-width: 860px) { .barra-filtros, .barra-filtros-canc { grid-template-columns: 1fr; } }
+.barra-filtros input, .barra-filtros select, .barra-filtros-canc input, .barra-filtros-canc select {
   padding: 10px 12px; border-radius: 8px; border: 1px solid #444; background: #18181f; color: #fff; font-size: 14px;
 }
 
@@ -56,10 +86,31 @@ tbody tr:hover { background: #262c3a; }
 .muted { color: #8f9bb3; }
 .valor-verde { color: #2ecc71; font-weight: bold; }
 
+/* Painel Retencao 12M */
+.retencao-banner {
+  display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap;
+  background: #1b1b22; border: 1px solid #3c4257; border-left: 4px solid #f5b041;
+  border-radius: 10px; padding: 14px 16px; margin-bottom: 14px;
+}
+.retencao-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.ret-feedback {
+  padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; font-size: 13px; font-weight: bold;
+  background: rgba(39, 174, 96, 0.16); border: 1px solid #27ae60; color: #abebc6;
+}
+.ret-feedback.aviso {
+  background: rgba(243, 156, 18, 0.16); border-color: #d68910; color: #fad7a0;
+}
+.secao-titulo { font-size: 14px; color: #aed6f1; margin-bottom: 8px; }
+.link-arquivo {
+  color: #5dade2; text-decoration: none; font-weight: bold; font-size: 12px;
+}
+.link-arquivo:hover { text-decoration: underline; }
+
 .badge { display: inline-block; padding: 3px 9px; border-radius: 12px; font-size: 11px; font-weight: bold; }
 .badge-verde { background: rgba(39, 174, 96, 0.22); color: #2ecc71; border: 1px solid #27ae60; }
 .badge-vermelho { background: rgba(231, 76, 60, 0.22); color: #ec7063; border: 1px solid #c0392b; }
 .badge-amarelo { background: rgba(243, 156, 18, 0.22); color: #f5b041; border: 1px solid #d68910; }
+.badge-azul { background: rgba(52, 152, 219, 0.22); color: #5dade2; border: 1px solid #2e86c1; }
 
 /* Modais */
 .modal-bg {
@@ -88,7 +139,10 @@ tbody tr:hover { background: #262c3a; }
 .btn-verde, .btn-cinza, .btn-azul, .btn-vermelho {
   padding: 10px 18px; border: none; border-radius: 8px; color: #fff; font-size: 14px; font-weight: bold; cursor: pointer;
 }
-.btn-verde { background: #27ae60; }
+.btn-verde-sm, .btn-azul-sm, .btn-vermelho-sm {
+  padding: 8px 13px; border: none; border-radius: 8px; color: #fff; font-size: 13px; font-weight: bold; cursor: pointer;
+}
+.btn-verde, .btn-verde-sm { background: #27ae60; }
 .btn-cinza { background: #566573; }
-.btn-azul { background: #1f6aa5; }
-.btn-vermelho { background: #c0392b; }
+.btn-azul, .btn-azul-sm { background: #1f6aa5; }
+.btn-vermelho, .btn-vermelho-sm { background: #c0392b; }

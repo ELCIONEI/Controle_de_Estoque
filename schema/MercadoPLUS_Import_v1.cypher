@@ -44,6 +44,18 @@ CREATE (prds)-[:TEM_ESTADO_ESTOQUE_BAIXO]->(pbaix)
 CREATE (prds)-[:TEM_ESTADO_ESGOTADO]->(pesg)
 CREATE (prds)-[:TEM_ESTADO_DESCONTINUADO]->(pdesc)
 
+// Colecoes de Estado: Lotes Inteligentes (FEFO & Promocoes)
+CREATE (ls:LoteS {Name: "LoteS"})
+CREATE (la:LoteAtivO {Status: "Ativo"})
+CREATE (lp:LoteEmPromocaO {Status: "EmPromocao"})
+CREATE (le:LoteEsgotadO {Status: "Esgotado"})
+CREATE (lv:LoteVencidO {Status: "Vencido"})
+CREATE (est)-[:TEM_LOTES]->(ls)
+CREATE (ls)-[:TEM_ESTADO_LOTE_ATIVO]->(la)
+CREATE (ls)-[:TEM_ESTADO_LOTE_PROMOCAO]->(lp)
+CREATE (ls)-[:TEM_ESTADO_LOTE_ESGOTADO]->(le)
+CREATE (ls)-[:TEM_ESTADO_LOTE_VENCIDO]->(lv)
+
 // Colecoes de Estado: Funcionarios (RH)
 CREATE (dfun:DiretorioFuncionarioS {Name: "DiretorioFuncionarioS"})
 CREATE (fati:FuncionarioAtivO {Status: "Ativo"})
@@ -218,18 +230,43 @@ FOREACH (_ IN CASE WHEN toInteger(row.Descontinuado) = 0 AND toInteger(row.Estoq
     CREATE (pdisp)-[:IS_PRODUTO_DISPONIVEL {Desde: datetime()}]->(p)
 );
 
-// 6. Importar Lotes de Produtos (validade separada da identidade do Produto)
+// 6. Importar Lotes de Produtos (validade, precos e ciclo de vida separados da identidade do Produto)
 LOAD CSV WITH HEADERS FROM "file:///lotes_produtos.csv" AS row
 MATCH (p:Produto {ProdutoID: row.ProdutoID})
+MATCH (la:LoteAtivO {Status: "Ativo"}), (le:LoteEsgotadO {Status: "Esgotado"}), (lv:LoteVencidO {Status: "Vencido"})
+WITH p, row, la, le, lv,
+     toInteger(row.QuantidadeLote) AS qtd,
+     date(row.DataFabricacao) AS dt_fab,
+     date(row.DataValidade) AS dt_val
+WITH p, row, la, le, lv, qtd, dt_fab, dt_val,
+     CASE
+         WHEN qtd <= 0 THEN "Esgotado"
+         WHEN dt_val < date() THEN "Vencido"
+         ELSE "Ativo"
+     END AS st_lote
 CREATE (l:Lote {
     LoteID: row.LoteID,
     NumeroLote: row.NumeroLote,
-    DataFabricacao: date(row.DataFabricacao),
-    DataValidade: date(row.DataValidade),
-    QuantidadeLote: toInteger(row.QuantidadeLote),
-    StatusLote: row.StatusLote
+    DataFabricacao: dt_fab,
+    DataValidade: dt_val,
+    DataEntrada: datetime({date: dt_fab, hour: 8, minute: 0, timezone: "America/Sao_Paulo"}),
+    DataEsgotamento: CASE WHEN st_lote = "Esgotado" THEN datetime() ELSE null END,
+    QuantidadeInicial: qtd,
+    QuantidadeLote: qtd,
+    PrecoCompra: toFloat(coalesce(p.CustoUnitario, p.PrecoUnitario * 0.65)),
+    PrecoVenda: toFloat(p.PrecoUnitario),
+    StatusLote: st_lote
 })
-CREATE (p)-[:TEM_LOTE]->(l);
+CREATE (p)-[:TEM_LOTE]->(l)
+FOREACH (_ IN CASE WHEN st_lote = "Ativo" THEN [1] ELSE [] END |
+    CREATE (la)-[:IS_LOTE_ATIVO {Desde: l.DataEntrada}]->(l)
+)
+FOREACH (_ IN CASE WHEN st_lote = "Esgotado" THEN [1] ELSE [] END |
+    CREATE (le)-[:IS_LOTE_ESGOTADO {Desde: datetime()}]->(l)
+)
+FOREACH (_ IN CASE WHEN st_lote = "Vencido" THEN [1] ELSE [] END |
+    CREATE (lv)-[:IS_LOTE_VENCIDO {Desde: datetime()}]->(l)
+);
 
 // 7. Importar Cargos (Regras RBAC e Faixas de Aprovacao L1/L2/L3 como dados)
 LOAD CSV WITH HEADERS FROM "file:///cargos.csv" AS row
@@ -245,7 +282,8 @@ CREATE (c:Cargo {
     PermissaoFornecedores: (row.PermissaoFornecedores = "true"),
     PermissaoVendas: (row.PermissaoVendas = "true"),
     PermissaoLiberacoes: (row.PermissaoLiberacoes = "true"),
-    PermissaoPDV: (row.PermissaoPDV = "true")
+    PermissaoPDV: (row.PermissaoPDV = "true"),
+    PermissaoBuscaAvancada: (row.PermissaoBuscaAvancada = "true")
 })
 SET c.BaseAprovacao = CASE WHEN row.BaseAprovacao <> "" THEN toFloat(row.BaseAprovacao) ELSE null END,
     c.LimiteAprovacao = CASE WHEN row.LimiteAprovacao <> "" THEN toFloat(row.LimiteAprovacao) ELSE null END
@@ -298,6 +336,20 @@ WITH row WHERE row.ReportaParaID <> ""
 MATCH (f:Funcionario {FuncionarioID: row.FuncionarioID})
 MATCH (sup:Funcionario {FuncionarioID: row.ReportaParaID})
 CREATE (f)-[:REPORTA_PARA]->(sup);
+
+// 8c. Autoria inicial dos Lotes importados (LOTE_CADASTRADO_POR)
+MATCH (f1:Funcionario {Matricula: "EST-001"}),
+      (f2:Funcionario {Matricula: "EST-002"}),
+      (f3:Funcionario {Matricula: "REC-001"})
+WITH [f1, f2, f3] AS equipe
+MATCH (l:Lote)
+WHERE NOT EXISTS { (l)-[:LOTE_CADASTRADO_POR]->(:Funcionario) }
+WITH equipe, l
+ORDER BY l.LoteID ASC
+WITH equipe, collect(l) AS lotes
+UNWIND range(0, size(lotes) - 1) AS idx
+WITH lotes[idx] AS l, equipe[idx % size(equipe)] AS resp
+CREATE (l)-[:LOTE_CADASTRADO_POR {DataHora: coalesce(l.DataEntrada, datetime())}]->(resp);
 
 // 9. Importar Caixas (PDVs)
 LOAD CSV WITH HEADERS FROM "file:///caixas.csv" AS row

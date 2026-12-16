@@ -36,7 +36,71 @@ body { min-height: 100vh; background: #1e1e24; color: #fff; overflow-x: hidden; 
   background: #1f6aa5; color: #fff; font-size: 16px; font-weight: bold; margin-top: 10px;
 }
 .btn-entrar:hover { background: #175282; }
+.btn-ponto-login {
+  width: 100%; padding: 11px; border: 1px solid #2ecc71; border-radius: 8px; cursor: pointer;
+  background: rgba(46, 204, 113, 0.14); color: #a9dfbf; font-size: 14px; font-weight: bold; margin-top: 10px;
+}
+.btn-ponto-login:hover { background: rgba(46, 204, 113, 0.25); color: #fff; }
 #erro-login { color: #ff6b6b; text-align: center; margin-top: 12px; font-size: 14px; min-height: 20px; }
+
+/* Barra de Ponto no Dashboard */
+.barra-ponto-dash {
+  width: 100%; max-width: 760px; margin-bottom: 22px; padding: 12px 16px;
+  border-radius: 12px; background: #232635; border: 1px solid #384463;
+  display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+  font-size: 14px;
+}
+.barra-ponto-dash.alerta { border-color: #f39c12; background: rgba(243, 156, 18, 0.12); }
+.btn-ponto-rapido {
+  padding: 8px 14px; border: none; border-radius: 8px; cursor: pointer;
+  font-weight: bold; font-size: 13px; color: #fff; background: #27ae60;
+}
+.btn-ponto-rapido.sec { background: #2c3e50; border: 1px solid #4d6078; }
+
+/* Modal Relógio de Ponto (4 Batidas) */
+.modal-ponto { max-width: 560px; text-align: left; }
+.btn-fechar-x {
+  background: transparent; border: none; color: #aaa; font-size: 20px; cursor: pointer; padding: 4px 8px;
+}
+.btn-fechar-x:hover { color: #fff; }
+.relogio-digital {
+  text-align: center; font-family: Consolas, monospace; font-size: 36px; font-weight: 800;
+  color: #2ecc71; letter-spacing: 2px; margin-top: 4px;
+}
+.relogio-data { text-align: center; font-size: 12px; color: #94a3b8; margin-bottom: 14px; text-transform: capitalize; }
+.ponto-box { background: #1a1c24; border: 1px solid #32374a; border-radius: 10px; padding: 14px; }
+.ponto-auth-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ponto-box input {
+  width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #40465c;
+  background: #252836; color: #fff; font-size: 14px;
+}
+.ponto-func-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 12px; }
+.pill-banco {
+  display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: bold;
+  background: rgba(46, 204, 113, 0.2); color: #2ecc71; border: 1px solid #2ecc71;
+}
+.pill-banco.neg { background: rgba(231, 76, 60, 0.2); color: #ff8a80; border-color: #e74c3c; }
+.ponto-progresso-wrap { margin-bottom: 12px; }
+.ponto-progresso-labels { display: flex; justify-content: space-between; font-size: 12px; color: #cbd5e1; margin-bottom: 5px; }
+.ponto-progresso-bg { height: 10px; border-radius: 999px; background: #2c3144; overflow: hidden; }
+.ponto-progresso-fill { height: 100%; background: linear-gradient(90deg, #27ae60, #2ecc71); width: 0%; transition: width 0.3s; }
+.batidas-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+.batida-card {
+  background: #232635; border: 1px solid #353b52; border-radius: 8px; padding: 8px 6px; text-align: center;
+}
+.batida-card.registrada { border-color: #2ecc71; background: rgba(46, 204, 113, 0.12); }
+.batida-card small { display: block; font-size: 10px; color: #94a3b8; margin-bottom: 4px; }
+.batida-card strong { font-family: Consolas, monospace; font-size: 15px; color: #fff; }
+.ponto-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn-batida {
+  flex: 1; min-width: 170px; padding: 12px; border: none; border-radius: 8px; cursor: pointer;
+  font-size: 14px; font-weight: bold; color: #fff; background: #27ae60;
+}
+.btn-batida.intervalo { background: #d68910; }
+.btn-batida.retorno { background: #2980b9; }
+.btn-batida.saida { background: #c0392b; }
+.btn-batida.sec { background: #34495e; font-size: 12px; flex: 0 1 auto; }
+.btn-batida:hover { opacity: 0.92; }
 
 /* Dashboard */
 #tela-dashboard {

@@ -5,15 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Painel de RH — Markt-Plus</title>
   <link rel="icon" type="image/png" href="/web/assets/favicon.png" />
-  <link rel="stylesheet" href="/web/css/rh.css" />
+  <link rel="stylesheet" href="/web/css/rh.css?v=3" />
 </head>
 <body>
   <header>
     <div style="display:flex; align-items:center; gap:12px;">
       <img src="/web/assets/markt-plus-icon.webp" alt="Markt-Plus" style="width:42px; height:42px; border-radius:10px;" />
       <div>
-        <h1>Painel de RH — Diretório de Funcionários (Graph-Native)</h1>
-        <p class="subtitulo">Pessoa (:Pessoa + LGPD) · Vínculo (:Funcionario) · Governança (:Cargo L1/L2/L3) · Histórico (Never Delete)</p>
+        <h1>Controle do RH — Diretório de Funcionários </h1>
+        <p class="subtitulo">Pessoa (:Pessoa + LGPD) · Vínculo (:Funcionario) · Governança (:Cargo L1/L2/L3)</p>
       </div>
     </div>
     <button class="btn-voltar" onclick="window.location.href='/'">Voltar ao Menu</button>
@@ -22,7 +22,7 @@
   <main class="container">
     <div class="tabs">
       <button id="btn-tab-cad" class="tab-btn ativa" onclick="trocarAba('cadastro')">➕ Cadastrar Novo Funcionário</button>
-      <button id="btn-tab-edit" class="tab-btn" onclick="trocarAba('edicao')">🔍 Diretório, Ficha &amp; Histórico de Cargos</button>
+      <button id="btn-tab-edit" class="tab-btn" onclick="trocarAba('edicao')">🔍 Registro Geral de Funcionários</button>
     </div>
 
     <!-- ABA 1: CADASTRO NORMALIZADO -->
@@ -30,7 +30,7 @@
       <form id="form-cadastro-rh" onsubmit="cadastrarFuncionario(event)">
         <div class="bloco-secao">
           <div class="bloco-titulo">1. Dados Pessoais <span>(:Pessoa — CPF validado + SHA-256 + Fernet)</span></div>
-          <div class="grid-form">
+          <div class="grid-form grid-3">
             <div class="campo">
               <label for="cad-nome">Nome Completo *</label>
               <input id="cad-nome" type="text" required placeholder="Nome Completo" />
@@ -38,6 +38,34 @@
             <div class="campo">
               <label for="cad-cpf">CPF (somente números ou formatado) *</label>
               <input id="cad-cpf" type="text" required placeholder="000.000.000-00" />
+            </div>
+            <div class="campo">
+              <label for="cad-dn">Data de Nascimento</label>
+              <input id="cad-dn" type="text" placeholder="DD/MM/AAAA" />
+            </div>
+            <div class="campo">
+              <label for="cad-genero">Gênero</label>
+              <select id="cad-genero">
+                <option value="">Selecione...</option>
+                <option value="Feminino">Feminino</option>
+                <option value="Masculino">Masculino</option>
+                <option value="Outro">Outro</option>
+              </select>
+            </div>
+            <div class="campo">
+              <label for="cad-estado-civil">Estado Civil</label>
+              <select id="cad-estado-civil">
+                <option value="">Selecione...</option>
+                <option value="Solteiro">Solteiro(a)</option>
+                <option value="Casado">Casado(a)</option>
+                <option value="UniaoEstavel">União Estável</option>
+                <option value="Divorciado">Divorciado(a)</option>
+                <option value="Viuvo">Viúvo(a)</option>
+              </select>
+            </div>
+            <div class="campo">
+              <label for="cad-naturalidade">Naturalidade (Cidade - UF)</label>
+              <input id="cad-naturalidade" type="text" placeholder="Ex: Brasília - DF" />
             </div>
           </div>
         </div>
@@ -73,12 +101,46 @@
               <label for="cad-senha">Senha de Acesso *</label>
               <input id="cad-senha" type="password" required placeholder="Senha inicial" />
             </div>
+            <div class="campo">
+              <label for="cad-carga">Carga Horária Diária (Contrato)</label>
+              <select id="cad-carga">
+                <option value="360">6h00 / dia (360 min — Caixa / Turno 6x1)</option>
+                <option value="440">7h20 / dia (440 min — 44h semanais)</option>
+                <option value="480" selected>8h00 / dia (480 min — Padrão Comercial)</option>
+              </select>
+            </div>
+            <div class="campo">
+              <label for="cad-horario-ent">Horário Entrada Previsto</label>
+              <input id="cad-horario-ent" type="time" value="08:00" />
+            </div>
           </div>
           <div id="info-cargo-cad" class="info-cargo-box">Selecione um cargo para ver o nível de aprovação L1/L2/L3 e permissões RBAC.</div>
         </div>
 
+        <div class="bloco-secao">
+          <div class="bloco-titulo" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <div>3. Acessos &amp; Módulos no Sistema <span>(Padrão do Cargo + Customização Individual)</span></div>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span id="badge-perm-cad" class="badge badge-verde">Padrão do cargo</span>
+              <button type="button" class="btn-outline" onclick="restaurarPermsUI('cad')">↺ Restaurar padrão</button>
+            </div>
+          </div>
+          <div class="perms-grid">
+            <label class="perm-check"><input type="checkbox" id="cad-perm-estoque" onchange="atualizarBadgePermUI('cad')" /> 📦 Controle do Estoque</label>
+            <label class="perm-check"><input type="checkbox" id="cad-perm-compras" onchange="atualizarBadgePermUI('cad')" /> 🛒 Setor de Compras</label>
+            <label class="perm-check"><input type="checkbox" id="cad-perm-rh" onchange="atualizarBadgePermUI('cad')" /> 👥 RH - Funcionários</label>
+            <label class="perm-check"><input type="checkbox" id="cad-perm-fornecedores" onchange="atualizarBadgePermUI('cad')" /> 🚚 Fornecedores</label>
+            <label class="perm-check"><input type="checkbox" id="cad-perm-vendas" onchange="atualizarBadgePermUI('cad')" /> 📊 Histórico de Vendas</label>
+            <label class="perm-check"><input type="checkbox" id="cad-perm-liberacoes" onchange="atualizarBadgePermUI('cad')" /> 📡 Liberações de Caixa</label>
+            <label class="perm-check"><input type="checkbox" id="cad-perm-merito" onchange="atualizarBadgePermUI('cad')" /> 🏆 Busca Avançada, Mérito &amp; IA</label>
+          </div>
+          <small class="muted" style="display:block; margin-top:8px;">
+            * O acesso ao <strong>PDV (Frente de Caixa)</strong> permanece exclusivo do cargo <strong>Operador de Caixa</strong> por segregação de funções.
+          </small>
+        </div>
+
         <div class="acoes-cadastro">
-          <button type="submit" class="btn-primario">Registrar Funcionário no Grafo</button>
+          <button type="submit" class="btn-primario">Registrar Funcionário </button>
         </div>
       </form>
     </section>
@@ -153,6 +215,87 @@
             <label for="edit-telefone">Telefone</label>
             <input id="edit-telefone" type="text" />
           </div>
+          <div class="campo">
+            <label for="edit-carga">Carga Horária Diária</label>
+            <select id="edit-carga">
+              <option value="360">6h00 / dia (360 min)</option>
+              <option value="440">7h20 / dia (440 min)</option>
+              <option value="480">8h00 / dia (480 min)</option>
+            </select>
+          </div>
+          <div class="campo">
+            <label for="edit-horario-ent">Entrada Prevista</label>
+            <input id="edit-horario-ent" type="time" value="08:00" />
+          </div>
+          <div class="campo">
+            <label for="edit-dn">Data de Nascimento</label>
+            <input id="edit-dn" type="text" placeholder="DD/MM/AAAA" />
+          </div>
+          <div class="campo">
+            <label for="edit-genero">Gênero</label>
+            <select id="edit-genero">
+              <option value="">--</option>
+              <option value="Feminino">Feminino</option>
+              <option value="Masculino">Masculino</option>
+              <option value="Outro">Outro</option>
+            </select>
+          </div>
+          <div class="campo">
+            <label for="edit-estado-civil">Estado Civil</label>
+            <select id="edit-estado-civil">
+              <option value="">--</option>
+              <option value="Solteiro">Solteiro(a)</option>
+              <option value="Casado">Casado(a)</option>
+              <option value="UniaoEstavel">União Estável</option>
+              <option value="Divorciado">Divorciado(a)</option>
+              <option value="Viuvo">Viúvo(a)</option>
+            </select>
+          </div>
+          <div class="campo">
+            <label for="edit-naturalidade">Naturalidade</label>
+            <input id="edit-naturalidade" type="text" placeholder="Ex: Brasília - DF" />
+          </div>
+        </div>
+
+        <div class="bloco-historico" style="margin-bottom:14px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+            <h4 style="margin:0;">🔐 Acessos &amp; Módulos Liberados (Pode ajustar a qualquer momento)</h4>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span id="badge-perm-edit" class="badge badge-verde">Padrão do cargo</span>
+              <button type="button" class="btn-outline" onclick="restaurarPermsUI('edit')">↺ Restaurar padrão do cargo</button>
+            </div>
+          </div>
+          <div class="perms-grid">
+            <label class="perm-check"><input type="checkbox" id="edit-perm-estoque" onchange="atualizarBadgePermUI('edit')" /> 📦 Controle do Estoque</label>
+            <label class="perm-check"><input type="checkbox" id="edit-perm-compras" onchange="atualizarBadgePermUI('edit')" /> 🛒 Setor de Compras</label>
+            <label class="perm-check"><input type="checkbox" id="edit-perm-rh" onchange="atualizarBadgePermUI('edit')" /> 👥 RH - Funcionários</label>
+            <label class="perm-check"><input type="checkbox" id="edit-perm-fornecedores" onchange="atualizarBadgePermUI('edit')" /> 🚚 Fornecedores</label>
+            <label class="perm-check"><input type="checkbox" id="edit-perm-vendas" onchange="atualizarBadgePermUI('edit')" /> 📊 Histórico de Vendas</label>
+            <label class="perm-check"><input type="checkbox" id="edit-perm-liberacoes" onchange="atualizarBadgePermUI('edit')" /> 📡 Liberações de Caixa</label>
+            <label class="perm-check"><input type="checkbox" id="edit-perm-merito" onchange="atualizarBadgePermUI('edit')" /> 🏆 Busca Avançada, Mérito &amp; IA</label>
+          </div>
+        </div>
+
+        <div class="bloco-historico" style="margin-bottom:14px;">
+          <h4>👨‍👩‍👧‍👦 Dependentes / Filhos (:Dependente — Dia das Crianças, Campanhas &amp; Benefícios)</h4>
+          <ul id="lista-dependentes" class="lista-dep"></ul>
+          <div class="dep-form-row">
+            <input id="dep-nome" type="text" placeholder="Nome do dependente *" />
+            <select id="dep-parentesco">
+              <option value="Filho">Filho</option>
+              <option value="Filha">Filha</option>
+              <option value="Conjuge">Cônjuge</option>
+              <option value="Enteado">Enteado(a)</option>
+              <option value="Outro">Outro</option>
+            </select>
+            <input id="dep-dn" type="text" placeholder="Nasc. DD/MM/AAAA" />
+            <select id="dep-genero">
+              <option value="">Gênero</option>
+              <option value="Feminino">Feminino</option>
+              <option value="Masculino">Masculino</option>
+            </select>
+            <button type="button" class="btn-verde" style="padding:8px 14px; font-size:12px;" onclick="adicionarDependenteUI()">➕ Adicionar</button>
+          </div>
         </div>
 
         <div class="bloco-historico">
@@ -170,6 +313,6 @@
     </section>
   </main>
 
-  <script src="/web/js/rh.js"></script>
+  <script src="/web/js/rh.js?v=7"></script>
 </body>
 </html>

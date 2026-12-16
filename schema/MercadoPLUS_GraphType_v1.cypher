@@ -129,7 +129,8 @@ ALTER CURRENT GRAPH TYPE SET {
     PermissaoFornecedores :: BOOLEAN,
     PermissaoVendas :: BOOLEAN,
     PermissaoLiberacoes :: BOOLEAN,
-    PermissaoPDV :: BOOLEAN
+    PermissaoPDV :: BOOLEAN,
+    PermissaoBuscaAvancada :: BOOLEAN
 }) REQUIRE (c.CargoID) IS KEY,
 
 (pes:Pessoa => {
@@ -138,9 +139,20 @@ ALTER CURRENT GRAPH TYPE SET {
     Sobrenome :: STRING,
     NomeCompleto :: STRING NOT NULL,
     DataNascimento :: DATE,
+    Genero :: STRING,
+    EstadoCivil :: STRING,
+    Naturalidade :: STRING,
     CPFHash :: STRING,
     CPFCriptografado :: STRING
 }) REQUIRE (pes.PessoaID) IS KEY,
+
+(dep:Dependente => {
+    DependenteID :: STRING NOT NULL,
+    NomeCompleto :: STRING NOT NULL,
+    Parentesco :: STRING NOT NULL,
+    DataNascimento :: DATE,
+    Genero :: STRING
+}) REQUIRE (dep.DependenteID) IS KEY,
 
 (f:Funcionario => {
     FuncionarioID :: STRING NOT NULL,
@@ -148,7 +160,16 @@ ALTER CURRENT GRAPH TYPE SET {
     Email :: STRING,
     Telefone :: STRING,
     DataAdmissao :: DATE,
-    SenhaHash :: STRING NOT NULL
+    SenhaHash :: STRING NOT NULL,
+    CargaHorariaDiariaMin :: INTEGER,
+    HorarioEntradaPrevisto :: STRING,
+    PermissaoEstoque :: BOOLEAN,
+    PermissaoCompras :: BOOLEAN,
+    PermissaoRH :: BOOLEAN,
+    PermissaoFornecedores :: BOOLEAN,
+    PermissaoVendas :: BOOLEAN,
+    PermissaoLiberacoes :: BOOLEAN,
+    PermissaoBuscaAvancada :: BOOLEAN
 }) REQUIRE (f.FuncionarioID) IS KEY,
 
 // ------- PDV, Vendas e Logistica -------
@@ -184,6 +205,7 @@ ALTER CURRENT GRAPH TYPE SET {
     TipoCliente :: STRING,
     Documento :: STRING,
     NivelFidelidade :: STRING,
+    DescontoPercentual :: FLOAT,
     Telefone :: STRING,
     Email :: STRING,
     DataCadastro :: DATE
@@ -226,6 +248,57 @@ ALTER CURRENT GRAPH TYPE SET {
     L3Antes :: FLOAT NOT NULL,
     L3Depois :: FLOAT NOT NULL
 }) REQUIRE (pc.PolicyChangeID) IS KEY,
+
+(rp:RegistroPonto => {
+    PontoID :: STRING NOT NULL,
+    Data :: DATE NOT NULL,
+    Tipo :: STRING NOT NULL,
+    MinutosAtraso :: INTEGER NOT NULL,
+    Observacao :: STRING,
+    HoraEntrada :: ZONED DATETIME,
+    HoraSaidaIntervalo :: ZONED DATETIME,
+    HoraRetornoIntervalo :: ZONED DATETIME,
+    HoraSaida :: ZONED DATETIME,
+    MinutosTrabalhados :: INTEGER,
+    MinutosIntervalo :: INTEGER,
+    CargaPrevistaMin :: INTEGER,
+    SaldoMinutos :: INTEGER,
+    StatusJornada :: STRING
+}) REQUIRE (rp.PontoID) IS KEY,
+
+(pm:Premiacao => {
+    PremiacaoID :: STRING NOT NULL,
+    DataHora :: ZONED DATETIME NOT NULL,
+    Categoria :: STRING NOT NULL,
+    Descricao :: STRING NOT NULL,
+    ValorBonus :: FLOAT
+}) REQUIRE (pm.PremiacaoID) IS KEY,
+
+(rm:ResumoMensalPDV => {
+    AnoMes :: STRING NOT NULL,
+    Ano :: INTEGER NOT NULL,
+    Mes :: INTEGER NOT NULL,
+    VendasConcluidas :: INTEGER NOT NULL,
+    VendasCanceladas :: INTEGER NOT NULL,
+    Faturamento :: FLOAT NOT NULL,
+    TicketMedio :: FLOAT NOT NULL,
+    CancelamentosItem :: INTEGER NOT NULL,
+    ArquivoMorto :: STRING,
+    ConsolidadoEm :: ZONED DATETIME NOT NULL
+}) REQUIRE (rm.AnoMes) IS KEY,
+
+(er:ExpurgoRetencao => {
+    ExpurgoID :: STRING NOT NULL,
+    DataHora :: ZONED DATETIME NOT NULL,
+    RetencaoMeses :: INTEGER NOT NULL,
+    DataCorte :: ZONED DATETIME NOT NULL,
+    VendasRemovidas :: INTEGER NOT NULL,
+    CancelamentosRemovidos :: INTEGER NOT NULL,
+    MesesConsolidados :: INTEGER NOT NULL,
+    Origem :: STRING NOT NULL,
+    Responsavel :: STRING NOT NULL,
+    ArquivoMorto :: STRING
+}) REQUIRE (er.ExpurgoID) IS KEY,
 
 // ------- Colecoes de Dominio e Estado (Lean Nodes) -------
 
@@ -327,6 +400,7 @@ ALTER CURRENT GRAPH TYPE SET {
 (:LoteEsgotadO)-[:IS_LOTE_ESGOTADO => {Desde :: ZONED DATETIME NOT NULL}]->(:Lote),
 (:LoteVencidO)-[:IS_LOTE_VENCIDO => {Desde :: ZONED DATETIME NOT NULL}]->(:Lote),
 (:Lote)-[:TEVE_PROMOCAO => {}]->(:PromocaoLote),
+(:Lote)-[:LOTE_CADASTRADO_POR => {DataHora :: ZONED DATETIME NOT NULL}]->(:Funcionario),
 (:PedidoCompra)-[:GEROU_LOTE => {}]->(:Lote),
 (:Venda)-[:BAIXOU_DO_LOTE => {Quantidade :: INTEGER NOT NULL, PrecoVendaPraticado :: FLOAT NOT NULL, EmPromocao :: BOOLEAN NOT NULL}]->(:Lote),
 
@@ -349,6 +423,7 @@ ALTER CURRENT GRAPH TYPE SET {
 (:Cargo)-[:CARGO_ANTERIOR => {Desde :: DATE, Ate :: DATE}]->(:Funcionario),
 (:Funcionario)-[:TEM_PESSOA => {}]->(:Pessoa),
 (:Pessoa)-[:TEM_ENDERECO_PESSOA => {}]->(:Endereco),
+(:Pessoa)-[:TEM_DEPENDENTE => {}]->(:Dependente),
 (:Funcionario)-[:TRABALHA_NA => {Desde :: DATE}]->(:Empresa),
 (:Funcionario)-[:REPORTA_PARA => {}]->(:Funcionario),
 
@@ -408,6 +483,11 @@ ALTER CURRENT GRAPH TYPE SET {
 (:PolicyChange)-[:REQUESTED_BY => {}]->(:Funcionario),
 (:PolicyChange)-[:CHANGED_ROLE => {}]->(:Cargo),
 
+// Assiduidade (Ponto) e Premiacoes Gerenciais (BI & Merito)
+(:Funcionario)-[:REGISTROU_PONTO => {}]->(:RegistroPonto),
+(:Premiacao)-[:PREMIOU_FUNCIONARIO => {}]->(:Funcionario),
+(:Premiacao)-[:PREMIADO_POR => {}]->(:Funcionario),
+
 // Cancelamentos de Item no PDV
 (:CancelamentoS)-[:TEM_ESTADO_PENDENTE => {}]->(:CancelamentoPendentE),
 (:CancelamentoS)-[:TEM_ESTADO_APROVADO => {}]->(:CancelamentoAprovadO),
@@ -419,6 +499,11 @@ ALTER CURRENT GRAPH TYPE SET {
 (:SolicitacaoCancelamento)-[:CANCELAMENTO_NO_CAIXA => {}]->(:Caixa),
 (:SolicitacaoCancelamento)-[:CANCELAMENTO_DO_PRODUTO => {}]->(:Produto),
 (:SolicitacaoCancelamento)-[:SOLICITADO_POR => {}]->(:Funcionario),
-(:SolicitacaoCancelamento)-[:DECIDIDO_POR => {DataHora :: ZONED DATETIME NOT NULL, Decisao :: STRING NOT NULL}]->(:Funcionario)
+(:SolicitacaoCancelamento)-[:DECIDIDO_POR => {DataHora :: ZONED DATETIME NOT NULL, Decisao :: STRING NOT NULL}]->(:Funcionario),
+
+// Politica de Retencao 12 Meses e Arquivo Morto dos PDVs
+(:Empresa)-[:TEM_RESUMO_MENSAL_PDV => {}]->(:ResumoMensalPDV),
+(:Empresa)-[:REGISTROU_EXPURGO_RETENCAO => {}]->(:ExpurgoRetencao),
+(:ExpurgoRetencao)-[:EXPURGO_EXECUTADO_POR => {}]->(:Funcionario)
 
 };

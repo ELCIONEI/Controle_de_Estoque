@@ -1,18 +1,56 @@
 import os
 import uuid
 import io
+import csv
+import asyncio
 import base64
 import qrcode
 import shutil
+from contextlib import asynccontextmanager
 from typing import List, Optional
 from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Form
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from database import ConexaoNeo4j
+from database import ConexaoNeo4j, RETENCAO_PDV_MESES
+from agente_grafo import AgenteGrafoMarktPlus
 
-app = FastAPI(title="Markt-Plus — Sistema de Gestão")
 db = ConexaoNeo4j()
+agente_ia = AgenteGrafoMarktPlus(db)
+
+
+async def _rotina_retencao_pdv_loop():
+    """Executa expurgo automatico de 12 meses dos PDVs uma vez a cada 24h."""
+    while True:
+        try:
+            res = await asyncio.to_thread(
+                db.executar_expurgo_retencao_pdv,
+                RETENCAO_PDV_MESES,
+                "AUTOMATICO",
+                "Sistema (Retencao 12M)",
+            )
+            if res.get("executado"):
+                print(f"[RETENCAO 12M] {res['mensagem']}")
+        except Exception as e:
+            print(f"[RETENCAO 12M] Aviso na verificacao automatica: {e}")
+        await asyncio.sleep(86400)
+
+
+@asynccontextmanager
+async def _lifespan(app_instance: FastAPI):
+    os.makedirs("arquivos_expurgados_pdv", exist_ok=True)
+    task = asyncio.create_task(_rotina_retencao_pdv_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
+app = FastAPI(title="Markt-Plus — Sistema de Gestão", lifespan=_lifespan)
 
 @app.middleware("http")
 async def desabilitar_cache_web(request: Request, call_next):
@@ -45,6 +83,15 @@ class ItemVenda(BaseModel):
     nome: str
     preco: float
     quantidade: Optional[int] = 1
+    desconto: Optional[float] = 0.0
+
+class CadastrarClienteClubeRequest(BaseModel):
+    nome: str
+    documento: str
+    nivel_fidelidade: Optional[str] = "Bronze"
+    desconto_pct: Optional[float] = None
+    telefone: Optional[str] = ""
+    email: Optional[str] = ""
 
 class FinalizarVendaRequest(BaseModel):
     matricula_operador: str
@@ -109,6 +156,8 @@ def autenticar(dados: LoginRequest):
             "fornecedores": bool(usuario.get("perm_fornecedores")),
             "vendas": bool(usuario.get("perm_vendas")),
             "liberacoes": bool(usuario.get("perm_liberacoes")),
+            "merito": bool(usuario.get("perm_merito")),
+            "pdv": eh_operador,
         }
     else:
         eh_gerente = "gerente" in cargo_lower or eh_admin
@@ -121,6 +170,7 @@ def autenticar(dados: LoginRequest):
             "fornecedores": eh_gerente_rh,
             "vendas": eh_gerente,
             "liberacoes": eh_gerente,
+            "merito": eh_gerente,
         }
 
     return {
@@ -129,7 +179,66 @@ def autenticar(dados: LoginRequest):
         "cargo": cargo,
         "destino": "pdv" if eh_operador else "dashboard",
         "permissoes": permissoes,
+        "ponto_hoje": db.consultar_ponto_hoje(usuario["matricula"]),
     }
+
+# --- ROTAS DO RELÓGIO DE PONTO ELETRÔNICO (4 BATIDAS + CARGA HORÁRIA + BANCO DE HORAS) ---
+class ConsultarPontoRequest(BaseModel):
+    matricula: Optional[str] = ""
+    senha: Optional[str] = ""
+    cartao_magnetico: Optional[str] = ""
+
+class BaterPontoRequest(BaseModel):
+    matricula: Optional[str] = ""
+    senha: Optional[str] = ""
+    cartao_magnetico: Optional[str] = ""
+    sessao_autenticada: Optional[bool] = False
+    tipo_batida: Optional[str] = ""  # ENTRADA | SAIDA_INTERVALO | RETORNO_INTERVALO | SAIDA
+    observacao: Optional[str] = ""
+    confirmar_saida_antecipada: Optional[bool] = False
+
+@app.post("/api/ponto/consultar")
+def consultar_ponto_totem_web(dados: ConsultarPontoRequest):
+    aut = db.autenticar_para_ponto(
+        matricula=(dados.matricula or "").strip(),
+        senha=(dados.senha or "").strip(),
+        cartao_magnetico=(dados.cartao_magnetico or "").strip(),
+    )
+    if not aut:
+        raise HTTPException(status_code=401, detail="Matrícula/senha ou cartão magnético inválido, ou funcionário desligado.")
+    ponto = db.consultar_ponto_hoje(aut["matricula"])
+    return {"autenticado": True, "metodo": aut["metodo"], "ponto": ponto}
+
+@app.get("/api/ponto/hoje/{matricula}")
+def consultar_ponto_sessao_web(matricula: str):
+    ponto = db.consultar_ponto_hoje(matricula.strip())
+    if not ponto:
+        raise HTTPException(status_code=404, detail="Funcionário ativo não localizado.")
+    return {"ponto": ponto}
+
+@app.post("/api/ponto/bater")
+def bater_ponto_web(dados: BaterPontoRequest):
+    if dados.sessao_autenticada and (dados.matricula or "").strip():
+        mat_alvo = dados.matricula.strip()
+    else:
+        aut = db.autenticar_para_ponto(
+            matricula=(dados.matricula or "").strip(),
+            senha=(dados.senha or "").strip(),
+            cartao_magnetico=(dados.cartao_magnetico or "").strip(),
+        )
+        if not aut:
+            raise HTTPException(status_code=401, detail="Matrícula/senha ou cartão magnético inválido para bater ponto.")
+        mat_alvo = aut["matricula"]
+
+    res = db.registrar_batida_ponto(
+        mat_alvo,
+        tipo_batida=(dados.tipo_batida or "").strip(),
+        observacao=(dados.observacao or "").strip(),
+        confirmar_saida_antecipada=bool(dados.confirmar_saida_antecipada),
+    )
+    if "erro" in res:
+        raise HTTPException(status_code=400, detail=res["erro"])
+    return res
 
 # --- ROTAS DO PDV ---
 @app.get("/api/pdv/opcoes")
@@ -137,6 +246,24 @@ def opcoes_pdv_web():
     dados = db.listar_opcoes_pdv()
     dados["limite_qtd_sem_gerente"] = int(os.getenv("PDV_LIMITE_QTD_SEM_GERENTE", "10"))
     return dados
+
+@app.post("/api/pdv/clientes")
+def cadastrar_cliente_clube_web(dados: CadastrarClienteClubeRequest):
+    res = db.cadastrar_cliente_clube(
+        dados.nome,
+        dados.documento,
+        nivel_fidelidade=dados.nivel_fidelidade or "Bronze",
+        desconto_pct=dados.desconto_pct,
+        telefone=dados.telefone or "",
+        email=dados.email or "",
+    )
+    if "erro" in res:
+        status = 409 if "cliente_existente" in res else 400
+        raise HTTPException(status_code=status, detail=res["erro"])
+    return {
+        "mensagem": f"Cliente Clube '{res['nome']}' ({res['fidelidade']} · {res['desconto_pct']:.0f}% de desconto) cadastrado com sucesso!",
+        "cliente": res,
+    }
 
 @app.get("/api/pdv/buscar")
 def buscar_produtos_pdv_web(q: str = ""):
@@ -187,6 +314,10 @@ def gerar_qrcode_pix(valor: float):
 def finalizar_venda(dados: FinalizarVendaRequest):
     if not dados.itens or dados.total <= 0:
         raise HTTPException(status_code=400, detail="O carrinho está vazio.")
+
+    ok_pdv, _, motivo_pdv = db.verificar_permissao_pdv(dados.matricula_operador.strip())
+    if not ok_pdv:
+        raise HTTPException(status_code=403, detail=motivo_pdv)
 
     lista_itens = [item.model_dump() for item in dados.itens]
     cupom = db.registrar_venda(
@@ -264,6 +395,7 @@ class AdicionarLoteRequest(BaseModel):
     data_validade: Optional[str] = ""
     preco_compra: Optional[float] = None
     preco_venda: Optional[float] = None
+    matricula_usuario: Optional[str] = ""
 
 class IniciarPromocaoLoteRequest(BaseModel):
     preco_promocional: float
@@ -296,6 +428,7 @@ async def cadastrar_produto_web(
     fornecedor_id: str = Form(""),
     numero_lote: str = Form(""),
     data_fabricacao: str = Form(""),
+    matricula_usuario: str = Form(""),
     imagem: Optional[UploadFile] = File(None),
 ):
     codigo = codigo_barras.strip()
@@ -338,6 +471,7 @@ async def cadastrar_produto_web(
         fornecedor_id=fornecedor_id.strip(),
         numero_lote=numero_lote.strip(),
         data_fabricacao=data_fabricacao.strip(),
+        matricula_usuario=matricula_usuario.strip(),
     )
     if not resultado:
         raise HTTPException(status_code=500, detail="Falha ao gravar produto no Neo4j.")
@@ -359,6 +493,7 @@ def adicionar_lote_web(codigo_barras: str, dados: AdicionarLoteRequest):
         (dados.data_validade or "").strip(),
         preco_compra=dados.preco_compra,
         preco_venda=dados.preco_venda,
+        matricula_usuario=(dados.matricula_usuario or "").strip(),
     )
     if "erro" in res:
         raise HTTPException(status_code=400, detail=res["erro"])
@@ -408,7 +543,7 @@ def atualizar_produto_estoque(codigo_barras: str, dados: AtualizarProdutoRequest
     )
     if not resultado:
         raise HTTPException(status_code=500, detail="Falha ao atualizar produto.")
-    return {"mensagem": "Produto e isótopos de estoque atualizados com sucesso!"}
+    return {"mensagem": "Produto atualizado com sucesso!"}
 
 @app.patch("/api/estoque/produto/{codigo_barras}/status")
 def alterar_status_produto_web(codigo_barras: str, dados: AlterarStatusProdutoRequest):
@@ -428,6 +563,14 @@ class CadastrarFuncionarioRequest(BaseModel):
     email: Optional[str] = ""
     telefone: Optional[str] = ""
     supervisor_id: Optional[str] = ""
+    carga_horaria_diaria_min: Optional[int] = None
+    horario_entrada_previsto: Optional[str] = ""
+    genero: Optional[str] = ""
+    estado_civil: Optional[str] = ""
+    naturalidade: Optional[str] = ""
+    data_nascimento: Optional[str] = ""
+    permissoes: Optional[dict] = None
+    restaurar_permissoes_cargo: Optional[bool] = False
 
 class EditarFuncionarioRequest(BaseModel):
     nome: str
@@ -436,6 +579,20 @@ class EditarFuncionarioRequest(BaseModel):
     email: Optional[str] = ""
     telefone: Optional[str] = ""
     supervisor_id: Optional[str] = ""
+    carga_horaria_diaria_min: Optional[int] = None
+    horario_entrada_previsto: Optional[str] = ""
+    genero: Optional[str] = ""
+    estado_civil: Optional[str] = ""
+    naturalidade: Optional[str] = ""
+    data_nascimento: Optional[str] = ""
+    permissoes: Optional[dict] = None
+    restaurar_permissoes_cargo: Optional[bool] = False
+
+class DependenteRequest(BaseModel):
+    nome: str
+    parentesco: str
+    data_nascimento: Optional[str] = ""
+    genero: Optional[str] = ""
 
 class ResetarSenhaRequest(BaseModel):
     nova_senha: str
@@ -476,6 +633,14 @@ def cadastrar_funcionario_web(dados: CadastrarFuncionarioRequest):
         email=(dados.email or "").strip(),
         telefone=(dados.telefone or "").strip(),
         supervisor_id=(dados.supervisor_id or "").strip(),
+        carga_horaria_diaria_min=dados.carga_horaria_diaria_min,
+        horario_entrada_previsto=(dados.horario_entrada_previsto or "").strip(),
+        genero=(dados.genero or "").strip(),
+        estado_civil=(dados.estado_civil or "").strip(),
+        naturalidade=(dados.naturalidade or "").strip(),
+        data_nascimento=(dados.data_nascimento or "").strip(),
+        permissoes=dados.permissoes,
+        restaurar_permissoes_cargo=bool(dados.restaurar_permissoes_cargo),
     )
     if not resultado:
         raise HTTPException(status_code=500, detail="Falha ao gravar funcionário no banco.")
@@ -495,16 +660,26 @@ def buscar_funcionario_web(matricula: str):
         "funcionario_id": func["funcionario_id"],
         "matricula": func["matricula"],
         "nome": func["nome"],
+        "data_nascimento": func.get("data_nascimento", ""),
+        "genero": func.get("genero", ""),
+        "estado_civil": func.get("estado_civil", ""),
+        "naturalidade": func.get("naturalidade", ""),
         "cargo": func["cargo"],
         "nivel_aprovacao": func["nivel_aprovacao"],
         "cargo_desde": func["cargo_desde"],
         "email": func["email"],
         "telefone": func["telefone"],
+        "carga_horaria_diaria_min": func.get("carga_horaria_diaria_min", 480),
+        "horario_entrada_previsto": func.get("horario_entrada_previsto", "08:00"),
         "data_admissao": func["data_admissao"],
         "supervisor_id": func["supervisor_id"],
         "supervisor_nome": func["supervisor_nome"],
         "estado_grafo": func["estado_grafo"],
         "historico_cargos": func["historico_cargos"],
+        "permissoes": func.get("permissoes", {}),
+        "permissoes_cargo": func.get("permissoes_cargo", {}),
+        "permissoes_customizadas": bool(func.get("permissoes_customizadas", False)),
+        "dependentes": func.get("dependentes", []),
         "qtd_vendas": func["qtd_vendas"],
         "qtd_pos": func["qtd_pos"],
         "tem_cpf": tem_cpf,
@@ -532,6 +707,14 @@ def editar_funcionario_web(matricula_antiga: str, dados: EditarFuncionarioReques
         email=(dados.email or "").strip(),
         telefone=(dados.telefone or "").strip(),
         supervisor_id=(dados.supervisor_id or "").strip(),
+        carga_horaria_diaria_min=dados.carga_horaria_diaria_min,
+        horario_entrada_previsto=(dados.horario_entrada_previsto or "").strip(),
+        genero=(dados.genero or "").strip(),
+        estado_civil=(dados.estado_civil or "").strip(),
+        naturalidade=(dados.naturalidade or "").strip(),
+        data_nascimento=(dados.data_nascimento or "").strip(),
+        permissoes=dados.permissoes,
+        restaurar_permissoes_cargo=bool(dados.restaurar_permissoes_cargo),
     )
     if not resultado:
         raise HTTPException(status_code=500, detail="Falha ao atualizar funcionário.")
@@ -542,6 +725,25 @@ def editar_funcionario_web(matricula_antiga: str, dados: EditarFuncionarioReques
         else "Dados e histórico de cargo atualizados com sucesso!"
     )
     return {"mensagem": msg}
+
+@app.post("/api/rh/funcionario/{matricula}/dependentes")
+def adicionar_dependente_web(matricula: str, dados: DependenteRequest):
+    res = db.adicionar_dependente(
+        matricula.strip(),
+        dados.nome,
+        dados.parentesco,
+        data_nascimento=dados.data_nascimento or "",
+        genero=dados.genero or "",
+    )
+    if "erro" in res:
+        raise HTTPException(status_code=400, detail=res["erro"])
+    return {"mensagem": f"Dependente '{res['nome']}' ({res['parentesco']}) vinculado no grafo!", "dependente": res}
+
+@app.delete("/api/rh/dependentes/{dependente_id}")
+def remover_dependente_web(dependente_id: str):
+    if not db.remover_dependente(dependente_id.strip()):
+        raise HTTPException(status_code=404, detail="Dependente não encontrado.")
+    return {"mensagem": "Dependente removido com sucesso."}
 
 @app.post("/api/rh/resetar-senha/{matricula}")
 def resetar_senha_web(matricula: str, dados: ResetarSenhaRequest):
@@ -698,13 +900,67 @@ def decidir_po_web(po_number: str, dados: DecidirPORequest):
     return res
 
 # --- ROTAS DE HISTÓRICO DE VENDAS & AUDITORIA DE CANCELAMENTOS ---
+class ExecutarRetencaoRequest(BaseModel):
+    matricula: str
+    simulacao: Optional[bool] = False
+
+
+def _exigir_gerente_retencao(matricula: str):
+    func = db.buscar_funcionario((matricula or "").strip())
+    if not func:
+        raise HTTPException(status_code=403, detail="Matrícula não encontrada ou inativa.")
+    cargo = (func.get("cargo") or "").lower()
+    if not ("administrador" in cargo or "gerente geral" in cargo or "gerente de loja" in cargo):
+        raise HTTPException(
+            status_code=403,
+            detail="Somente Gerente Geral ou Administrador pode executar o expurgo manual de retenção.",
+        )
+    return func
+
+
 @app.get("/api/vendas/opcoes")
-def opcoes_e_kpis_vendas_web():
-    return db.obter_opcoes_e_kpis_vendas()
+def opcoes_e_kpis_vendas_web(
+    modo: str = "ultimos_12m",
+    data_dia: str = "",
+    mes: Optional[int] = None,
+    ano: Optional[int] = None,
+    data_inicio: str = "",
+    data_fim: str = "",
+):
+    return db.obter_opcoes_e_kpis_vendas(
+        modo_periodo=modo,
+        data_dia=data_dia,
+        mes=mes,
+        ano=ano,
+        data_inicio=data_inicio,
+        data_fim=data_fim,
+    )
 
 @app.get("/api/vendas/historico")
-def listar_vendas_web(busca: str = "", caixa: str = "Todos", pagamento: str = "Todos", estado: str = "Todos"):
-    vendas = db.listar_historico_vendas(busca.strip(), caixa.strip(), pagamento.strip(), estado.strip())
+def listar_vendas_web(
+    busca: str = "",
+    caixa: str = "Todos",
+    pagamento: str = "Todos",
+    estado: str = "Todos",
+    modo: str = "ultimos_12m",
+    data_dia: str = "",
+    mes: Optional[int] = None,
+    ano: Optional[int] = None,
+    data_inicio: str = "",
+    data_fim: str = "",
+):
+    vendas = db.listar_historico_vendas(
+        busca.strip(),
+        caixa.strip(),
+        pagamento.strip(),
+        estado.strip(),
+        modo_periodo=modo,
+        data_dia=data_dia,
+        mes=mes,
+        ano=ano,
+        data_inicio=data_inicio,
+        data_fim=data_fim,
+    )
     return {"vendas": vendas}
 
 @app.get("/api/vendas/cupom/{cupom}")
@@ -722,8 +978,111 @@ def cancelar_venda_web(cupom: str):
     return {"mensagem": f"Venda {cupom} movida para VendaCanceladA (Never Delete).", **res}
 
 @app.get("/api/vendas/cancelamentos")
-def listar_auditoria_cancelamentos_web(estado: str = "Todos"):
-    return {"cancelamentos": db.listar_auditoria_cancelamentos(estado.strip())}
+def listar_auditoria_cancelamentos_web(
+    estado: str = "Todos",
+    busca: str = "",
+    modo: str = "ultimos_12m",
+    data_dia: str = "",
+    mes: Optional[int] = None,
+    ano: Optional[int] = None,
+    data_inicio: str = "",
+    data_fim: str = "",
+):
+    return {
+        "cancelamentos": db.listar_auditoria_cancelamentos(
+            estado.strip(),
+            termo_busca=busca.strip(),
+            modo_periodo=modo,
+            data_dia=data_dia,
+            mes=mes,
+            ano=ano,
+            data_inicio=data_inicio,
+            data_fim=data_fim,
+        )
+    }
+
+@app.get("/api/vendas/exportar-csv")
+def exportar_csv_auditoria_web(
+    tipo: str = "vendas",
+    busca: str = "",
+    caixa: str = "Todos",
+    pagamento: str = "Todos",
+    estado: str = "Todos",
+    modo: str = "ultimos_12m",
+    data_dia: str = "",
+    mes: Optional[int] = None,
+    ano: Optional[int] = None,
+    data_inicio: str = "",
+    data_fim: str = "",
+):
+    buf = io.StringIO()
+    writer = csv.writer(buf, delimiter=";")
+    if tipo.strip().lower() == "cancelamentos":
+        linhas = db.listar_auditoria_cancelamentos(
+            estado.strip(),
+            termo_busca=busca.strip(),
+            modo_periodo=modo,
+            data_dia=data_dia,
+            mes=mes,
+            ano=ano,
+            data_inicio=data_inicio,
+            data_fim=data_fim,
+        )
+        writer.writerow(["ID", "DataHora", "Cupom", "Caixa", "ItemSeq", "Produto", "Operador", "DecididoPor", "Tipo", "Motivo", "Estado"])
+        for c in linhas:
+            writer.writerow([
+                c.get("id", ""), c.get("data", ""), c.get("cupom", ""), c.get("caixa", ""),
+                c.get("item_seq", ""), c.get("produto", ""), c.get("operador", ""),
+                c.get("decisor", ""), c.get("tipo", ""), c.get("motivo", ""), c.get("estado_grafo", ""),
+            ])
+        nome_csv = f"auditoria_cancelamentos_{modo}.csv"
+    else:
+        linhas = db.listar_historico_vendas(
+            busca.strip(), caixa.strip(), pagamento.strip(), estado.strip(),
+            modo_periodo=modo, data_dia=data_dia, mes=mes, ano=ano,
+            data_inicio=data_inicio, data_fim=data_fim,
+        )
+        writer.writerow(["Cupom", "DataHora", "Operador", "Cliente", "Caixa", "Pagamento", "Estado", "Total_BRL"])
+        for v in linhas:
+            writer.writerow([
+                v.get("cupom", ""), v.get("data", ""), v.get("operador", ""),
+                v.get("cliente", ""), v.get("caixa", ""), v.get("pagamento", ""),
+                v.get("estado_grafo", ""), f"{float(v.get('total') or 0):.2f}".replace(".", ","),
+            ])
+        nome_csv = f"auditoria_vendas_{modo}.csv"
+
+    conteudo = "\ufeff" + buf.getvalue()
+    return Response(
+        content=conteudo.encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{nome_csv}"'},
+    )
+
+@app.get("/api/vendas/retencao")
+def status_retencao_pdv_web():
+    return db.obter_status_retencao_pdv(RETENCAO_PDV_MESES)
+
+@app.post("/api/vendas/retencao/executar")
+def executar_retencao_pdv_web(dados: ExecutarRetencaoRequest):
+    func = _exigir_gerente_retencao(dados.matricula)
+    nome_resp = f"{func.get('nome', dados.matricula)} ({func.get('matricula', dados.matricula)})"
+    return db.executar_expurgo_retencao_pdv(
+        retencao_meses=RETENCAO_PDV_MESES,
+        origem="MANUAL",
+        responsavel=nome_resp,
+        matricula_responsavel=func.get("matricula", ""),
+        simulacao=bool(dados.simulacao),
+    )
+
+@app.get("/api/vendas/retencao/arquivo/{nome}")
+def baixar_arquivo_expurgo_web(nome: str):
+    seguro = os.path.basename(nome)
+    if not seguro.endswith(".json") or seguro != nome:
+        raise HTTPException(status_code=400, detail="Nome de arquivo inválido.")
+    caminho = os.path.join("arquivos_expurgados_pdv", seguro)
+    if not os.path.isfile(caminho):
+        raise HTTPException(status_code=404, detail="Arquivo morto não encontrado.")
+    return FileResponse(caminho, media_type="application/json", filename=seguro)
 
 # --- ROTAS DE FORNECEDORES (Normalizados: Contato + Endereço + Ativo/Inativo) ---
 class CadastrarFornecedorRequest(BaseModel):
@@ -795,6 +1154,112 @@ def alterar_status_fornecedor_web(fornecedor_id: str, dados: AlterarStatusFornec
         raise HTTPException(status_code=404, detail="Fornecedor não encontrado.")
     acao = "reativado" if dados.ativar else "inativado"
     return {"mensagem": f"Fornecedor {acao} ({res['estado_grafo']}).", **res}
+
+# --- ROTAS DE BUSCA AVANCADA, ASSIDUIDADE E PREMIACOES (EXCLUSIVO GERENTES) ---
+class RegistrarPontoRequest(BaseModel):
+    matricula_solicitante: str
+    matricula_alvo: str
+    data: Optional[str] = ""
+    tipo: str  # Presente | Atraso | FaltaJustificada | FaltaInjustificada
+    minutos_atraso: Optional[int] = 0
+    observacao: Optional[str] = ""
+
+class ConcederPremiacaoRequest(BaseModel):
+    matricula_solicitante: str
+    matricula_premiado: str
+    categoria: str
+    descricao: str
+    valor_bonus: Optional[float] = 0.0
+
+class PerguntarGrafoRequest(BaseModel):
+    matricula_solicitante: str
+    pergunta: str
+    historico: Optional[List[dict]] = []
+
+def _exigir_gerente_merito(matricula_solicitante: str):
+    if not matricula_solicitante or not db.usuario_tem_permissao_merito(matricula_solicitante):
+        raise HTTPException(
+            status_code=403,
+            detail="Acesso negado: a Busca Avançada & Mérito é exclusiva para Gerentes e Administrador."
+        )
+
+@app.get("/api/merito/ranking")
+def ranking_merito_web(
+    matricula_solicitante: str,
+    dias: int = 30,
+    cargo: str = "Todos",
+    busca: str = "",
+    preset: str = "score",
+    min_vendas: int = 0,
+    max_faltas: Optional[int] = None,
+    min_assiduidade: float = 0.0,
+    min_pontualidade: float = 0.0,
+):
+    _exigir_gerente_merito(matricula_solicitante)
+    return db.buscar_ranking_merito(
+        dias=dias,
+        cargo=cargo,
+        busca=busca,
+        preset=preset,
+        min_vendas=min_vendas,
+        max_faltas=max_faltas,
+        min_assiduidade=min_assiduidade,
+        min_pontualidade=min_pontualidade,
+    )
+
+@app.get("/api/merito/ponto")
+def listar_ponto_web(matricula_solicitante: str, matricula: str = "", limite: int = 80):
+    _exigir_gerente_merito(matricula_solicitante)
+    return {
+        "registros": db.listar_historico_ponto(matricula=matricula, limite=limite),
+        "banco_horas": db.obter_resumo_banco_horas(dias=30),
+    }
+
+@app.post("/api/merito/ponto")
+def registrar_ponto_web(dados: RegistrarPontoRequest):
+    _exigir_gerente_merito(dados.matricula_solicitante)
+    res = db.registrar_ponto_funcionario(
+        dados.matricula_alvo.strip(),
+        (dados.data or "").strip(),
+        dados.tipo.strip(),
+        dados.minutos_atraso or 0,
+        (dados.observacao or "").strip(),
+    )
+    if "erro" in res:
+        raise HTTPException(status_code=400, detail=res["erro"])
+    return {"mensagem": f"Ponto registrado para {res['nome']} ({res['data']} · {res['tipo']})!", **res}
+
+@app.get("/api/merito/premiacoes")
+def listar_premiacoes_web(matricula_solicitante: str, ano: Optional[int] = None):
+    _exigir_gerente_merito(matricula_solicitante)
+    return {"premiacoes": db.listar_premiacoes(ano=ano)}
+
+@app.post("/api/merito/premiar")
+def conceder_premiacao_web(dados: ConcederPremiacaoRequest):
+    _exigir_gerente_merito(dados.matricula_solicitante)
+    res = db.conceder_premiacao(
+        dados.matricula_premiado.strip(),
+        dados.matricula_solicitante.strip(),
+        dados.categoria.strip(),
+        dados.descricao.strip(),
+        dados.valor_bonus or 0.0,
+    )
+    if "erro" in res:
+        raise HTTPException(status_code=400, detail=res["erro"])
+    return {"mensagem": f"Premiação {res['id']} concedida a {res['premiado']} por {res['gerente']}!", **res}
+
+@app.get("/api/merito/ia/status")
+def status_ia_grafo_web(matricula_solicitante: str):
+    _exigir_gerente_merito(matricula_solicitante)
+    return agente_ia.obter_status_motor()
+
+@app.post("/api/merito/perguntar")
+def perguntar_ia_grafo_web(dados: PerguntarGrafoRequest):
+    _exigir_gerente_merito(dados.matricula_solicitante)
+    res = agente_ia.perguntar(dados.pergunta, historico=dados.historico)
+    if "erro" in res:
+        raise HTTPException(status_code=400, detail=res["erro"])
+    return res
 
 if __name__ == "__main__":
     import uvicorn

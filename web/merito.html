@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Painel de Produção</title>
+  <link rel="icon" type="image/png" href="/web/assets/favicon.png" />
+  <link rel="stylesheet" href="/web/css/merito.css?v=3" />
+</head>
+<body>
+  <header>
+    <div style="display:flex; align-items:center; gap:12px;">
+      <img src="/web/assets/markt-plus-icon.webp" alt="Markt-Plus" style="width:42px; height:42px; border-radius:10px;" />
+      <div>
+        <h1>🏆 Produção &amp; Premiações — Markt-Plus</h1>
+        <p class="subtitulo" id="lbl-gerente-logado">Acesso restrito a Gerentes e Administrador · BI Graph-Native Neo4j</p>
+      </div>
+    </div>
+    <button class="btn-voltar" onclick="window.location.href='/'">Voltar ao Menu</button>
+  </header>
+
+  <main class="container">
+    <div class="tabs tabs-4">
+      <button id="btn-tab-ia" class="tab-btn" onclick="trocarAba('ia')">🤖 Perguntar Markt-Plus</button>
+      <button id="btn-tab-ranking" class="tab-btn ativa" onclick="trocarAba('ranking')">🔍 Ranking Geral</button>
+      <button id="btn-tab-ponto" class="tab-btn" onclick="trocarAba('ponto')">📅 Controle de Ponto</button>
+      <button id="btn-tab-mural" class="tab-btn" onclick="trocarAba('mural')">🏅 Premiados do Ano</button>
+    </div>
+
+    <!-- ABA 0: PERGUNTAR À IA DO GRAFO (TEXT-TO-CYPHER READ-ONLY) -->
+    <section id="aba-ia" class="painel">
+      <div class="ia-topo">
+        <div>
+          <h3 style="font-size:17px; color:#fff;">🤖 Assistente IA — Markt-Plus</h3>
+          <p class="muted" style="font-size:12px; margin-top:3px;">
+            Faça perguntas em português sobre: funcionários, vendas, lotes, promoções, estoque, POs ou fornecedores.
+          </p>
+        </div>
+        <div class="ia-badges">
+          <span id="badge-sessao-ia" class="pill-azul">💬 Nova conversa</span>
+          <span id="badge-motor-ia" class="pill-roxo">⚡ Buscando...</span>
+          <span class="pill-verde">🔒 Read-Only</span>
+        </div>
+      </div>
+
+      <div class="ia-input-row">
+        <input id="input-pergunta-ia" type="text" placeholder="Ex: Quem nunca faltou e vendeu mais nos últimos 30 dias?" autocomplete="off" />
+        <button id="btn-perguntar-ia" class="btn-roxo" onclick="enviarPerguntaIA()">✨ Enviar Pergunta</button>
+        <button type="button" class="btn-nova-conversa" onclick="novaConversaIA()" title="Encerrar esta conversa e iniciar uma nova">➕ Nova Conversa</button>
+      </div>
+
+      <div class="ia-sugestoes">
+        <span class="muted" style="font-size:12px;">Sugestões rápidas:</span>
+        <button type="button" class="chip-sug" onclick="usarSugestaoIA(this.textContent)">Quais produtos estão esgotados?</button>
+        <button type="button" class="chip-sug" onclick="usarSugestaoIA(this.textContent)">Quais lotes vencem nos próximos dias?</button>
+        <button type="button" class="chip-sug" onclick="usarSugestaoIA(this.textContent)">Quais pedidos de compra estão aguardando aprovação?</button>
+        <button type="button" class="chip-sug" onclick="usarSugestaoIA(this.textContent)">Qual operador teve mais cancelamentos no PDV?</button>
+      </div>
+
+      <div id="historico-ia" class="ia-historico">
+        <div class="ia-vazio">
+          Faça sua primeira pergunta acima ou clique em uma sugestão rápida — a conversa permanece ativa com memória de contexto até você clicar em <strong>➕ Nova Conversa</strong>.
+        </div>
+      </div>
+    </section>
+
+    <!-- ABA 1: BUSCA AVANÇADA & RANKING -->
+    <section id="aba-ranking" class="painel ativa">
+      <!-- FILTROS COMBINADOS -->
+      <div class="filtros-grid">
+        <div class="campo">
+          <label for="f-busca">Nome ou Matrícula</label>
+          <input id="f-busca" type="text" placeholder="Ex: Amanda ou OP-001..." autocomplete="off" />
+        </div>
+        <div class="campo">
+          <label for="f-cargo">Cargo</label>
+          <select id="f-cargo">
+            <option value="Todos">Todos os Cargos</option>
+          </select>
+        </div>
+        <div class="campo">
+          <label for="f-dias">Período</label>
+          <select id="f-dias">
+            <option value="7">Últimos 7 dias</option>
+            <option value="30" selected>Últimos 30 dias</option>
+            <option value="90">Últimos 90 dias</option>
+            <option value="0">Todo o histórico</option>
+          </select>
+        </div>
+        <div class="campo">
+          <label for="f-min-vendas">Mín. Vendas</label>
+          <input id="f-min-vendas" type="number" min="0" value="0" />
+        </div>
+        <div class="campo">
+          <label for="f-max-faltas">Máx. Faltas</label>
+          <input id="f-max-faltas" type="number" min="0" placeholder="Qualquer" />
+        </div>
+        <div class="campo">
+          <label for="f-min-assid">Pontualidade Mín. (%)</label>
+          <input id="f-min-assid" type="number" min="0" max="100" value="0" />
+        </div>
+      </div>
+
+      <div class="barra-acoes-filtro">
+        <span id="lbl-resumo-busca" class="muted">Carregando indicadores do grafo...</span>
+        <div style="display:flex; gap:8px;">
+          <button class="btn-cinza btn-sm" onclick="limparFiltros()">Limpar Filtros</button>
+          <button class="btn-roxo btn-sm" onclick="carregarRanking()">🔍 Aplicar Busca</button>
+        </div>
+      </div>
+
+      <!-- PÓDIO TOP 3 -->
+      <div id="podio-grid" class="podio-grid"></div>
+
+      <!-- TABELA RANKING COMPLETA -->
+      <div class="tabela-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th class="centro">#</th>
+              <th>FUNCIONÁRIO / CARGO</th>
+              <th class="centro">PONTUALIDADE</th>
+              <th class="centro">FALTAS / ATRASOS</th>
+              <th class="centro">VENDAS / FATURAMENTO</th>
+              <th class="centro">CANC. PDV</th>
+              <th class="centro">AÇÕES PO</th>
+              <th class="centro">SCORE</th>
+              <th class="centro">AÇÃO</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-ranking"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ABA 2: REGISTRO DE PONTO / ASSIDUIDADE -->
+    <section id="aba-ponto" class="painel">
+      <div class="card-form">
+        <h3>📅 Lançar / Atualizar Registro de Ponto (:RegistroPonto)</h3>
+        <p class="muted" style="font-size:13px; margin-bottom:12px;">
+          Cada registro atualiza automaticamente o ranking de assiduidade e o filtro <em>"Nunca Faltou"</em> no grafo.
+        </p>
+        <div class="grid-ponto">
+          <div class="campo">
+            <label for="pt-func">Funcionário *</label>
+            <select id="pt-func"></select>
+          </div>
+          <div class="campo">
+            <label for="pt-data">Data (DD/MM/AAAA)</label>
+            <input id="pt-data" type="text" placeholder="Vazio = hoje" />
+          </div>
+          <div class="campo">
+            <label for="pt-tipo">Ocorrência *</label>
+            <select id="pt-tipo" onchange="alternarMinutosAtraso()">
+              <option value="Presente">✅ Presente (100%)</option>
+              <option value="Atraso">⏰ Atraso</option>
+              <option value="FaltaJustificada">📄 Falta Justificada (Atestado)</option>
+              <option value="FaltaInjustificada">❌ Falta Injustificada</option>
+            </select>
+          </div>
+          <div class="campo" id="box-min-atraso" style="display:none;">
+            <label for="pt-mins">Minutos de Atraso</label>
+            <input id="pt-mins" type="number" min="1" value="15" />
+          </div>
+        </div>
+        <div class="campo" style="margin-top:10px;">
+          <label for="pt-obs">Observação</label>
+          <input id="pt-obs" type="text" placeholder="Ex: Chegou no horário / Atestado entregue no RH..." />
+        </div>
+        <div style="margin-top:12px;">
+          <button class="btn-verde" onclick="salvarPonto()">💾 Gravar Ponto no Grafo</button>
+        </div>
+      </div>
+
+      <div class="card-form" style="margin-top:16px;">
+        <h3 style="margin-bottom:10px;">⏱️ Banco de Horas &amp; Carga Cumprida (Últimos 30 dias)</h3>
+        <div class="tabela-wrapper" style="max-height:260px;">
+          <table>
+            <thead>
+              <tr>
+                <th>FUNCIONÁRIO</th>
+                <th>CARGO</th>
+                <th class="centro">JORNADA PREVISTA</th>
+                <th class="centro">TRABALHADO (30D)</th>
+                <th class="centro">BANCO DE HORAS</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-banco-horas"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card-form" style="margin-top:16px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+          <h3>📋 Espelho de Ponto (4 Batidas · Carga Horária · Saldo)</h3>
+          <select id="pt-filtro-func" onchange="carregarHistoricoPonto()" style="max-width:280px;">
+            <option value="">Todos os Funcionários</option>
+          </select>
+        </div>
+        <div class="tabela-wrapper" style="max-height:380px;">
+          <table>
+            <thead>
+              <tr>
+                <th>DATA</th>
+                <th>FUNCIONÁRIO</th>
+                <th class="centro">OCORRÊNCIA</th>
+                <th class="centro">ENTRADA</th>
+                <th class="centro">INTERVALO</th>
+                <th class="centro">RETORNO</th>
+                <th class="centro">SAÍDA</th>
+                <th class="centro">TRAB. / CARGA</th>
+                <th class="centro">SALDO</th>
+                <th>OBS.</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-ponto"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABA 3: MURAL DE PREMIAÇÕES -->
+    <section id="aba-mural" class="painel">
+      <div class="info-banner">
+        <strong>Mural de Premiações (:Premiacao — Never Delete):</strong> Todas as premiações concedidas pelos gerentes ficam registradas permanentemente no grafo Neo4j para auditoria de mérito e histórico de RH.
+      </div>
+      <div id="lista-premiacoes" class="mural-grid"></div>
+    </section>
+  </main>
+
+  <!-- MODAL: PREMIAR FUNCIONÁRIO -->
+  <div id="modal-premiar" class="modal-bg">
+    <div class="modal-card">
+      <h3>🏆 Premiar Funcionário</h3>
+      <p id="prem-alvo-info" class="muted" style="font-size:13px; margin:6px 0 14px;"></p>
+      <div class="campo" style="margin-bottom:10px;">
+        <label for="prem-cat">Categoria da Premiação</label>
+        <select id="prem-cat">
+          <option value="Assiduidade">🏅 Assiduidade Exemplar (0 Faltas)</option>
+          <option value="CampeaoVendas">💰 Campeão de Vendas (Operador de Caixa)</option>
+          <option value="LiderancaEquipe">👥 Liderança &amp; Gestão de Equipe (Supervisor / Gerente)</option>
+          <option value="Pontualidade">⏰ 100% Pontualidade</option>
+          <option value="QualidadePDV">✅ Excelência Operacional (Zero Cancelamentos)</option>
+          <option value="DestaqueGeral">🏆 Destaque Geral do Mês</option>
+        </select>
+      </div>
+      <div class="campo" style="margin-bottom:10px;">
+        <label for="prem-bonus">Valor do Bônus / Prêmio (R$ — opcional)</label>
+        <input id="prem-bonus" type="number" step="0.01" min="0" value="250.00" />
+      </div>
+      <div class="campo" style="margin-bottom:14px;">
+        <label for="prem-desc">Motivo / Reconhecimento *</label>
+        <input id="prem-desc" type="text" placeholder="Ex: 100% de assiduidade e excelente atendimento no mês!" />
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px;">
+        <button class="btn-cinza" onclick="fecharModalPremiar()">Cancelar</button>
+        <button class="btn-verde" onclick="confirmarPremiacao()">🏆 Confirmar Premiação</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/web/js/merito.js?v=8"></script>
+</body>
+</html>

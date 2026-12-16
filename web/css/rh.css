@@ -103,3 +103,24 @@ tbody tr.selecionada { background: #1c3550; }
 .btn-outline { padding: 8px 14px; border: 1px solid #555; border-radius: 7px; background: transparent; color: #ccc; font-size: 12px; cursor: pointer; }
 .oculto { display: none !important; }
 button:disabled { opacity: 0.4; cursor: not-allowed; }
+.lista-dep li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid #2b2e3d; }
+.dep-form-row { display: grid; grid-template-columns: 1.6fr 0.9fr 1fr 0.8fr auto; gap: 8px; margin-top: 10px; }
+.dep-form-row input, .dep-form-row select {
+  padding: 8px 10px; border-radius: 7px; border: 1px solid #444; background: #181a22; color: #fff; font-size: 13px;
+}
+.btn-dep-del {
+  background: transparent; border: 1px solid #c0392b; color: #ff8b80; border-radius: 6px;
+  padding: 2px 8px; font-size: 11px; cursor: pointer;
+}
+.btn-dep-del:hover { background: #c0392b; color: #fff; }
+.perms-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px;
+}
+.perm-check {
+  display: flex; align-items: center; gap: 8px; padding: 9px 11px; border-radius: 8px;
+  background: #181b25; border: 1px solid #32394e; font-size: 13px; color: #e2e8f0;
+  cursor: pointer; user-select: none;
+}
+.perm-check:hover { border-color: #5dade2; background: #1e2331; }
+.perm-check input[type="checkbox"] { width: 16px; height: 16px; accent-color: #2ecc71; cursor: pointer; }
+.badge-custom { background: rgba(243, 156, 18, 0.22); color: #f8c471; border: 1px solid #f39c12; }

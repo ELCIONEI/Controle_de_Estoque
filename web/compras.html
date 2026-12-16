@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Compras &amp; Pedidos de Compra — Markt-Plus</title>
+  <title>Compras &amp; Pedidos  — Markt-Plus</title>
   <link rel="icon" type="image/png" href="/web/assets/favicon.png" />
   <link rel="stylesheet" href="/web/css/compras.css?v=4" />
 </head>
@@ -12,7 +12,7 @@
     <div style="display:flex; align-items:center; gap:12px;">
       <img src="/web/assets/markt-plus-icon.webp" alt="Markt-Plus" style="width:42px; height:42px; border-radius:10px;" />
       <div>
-        <h1>Setor de Compras &amp; Pedidos de Compra — Markt-Plus</h1>
+        <h1>Compras &amp; Pedidos — Markt-Plus</h1>
         <p class="subtitulo" id="lbl-faixas">Carregando faixas de aprovação L1 / L2 / L3 do grafo...</p>
       </div>
     </div>
@@ -22,9 +22,9 @@
   <main class="container">
     <div class="tabs">
       <button id="btn-tab-rec" class="tab-btn ativa" onclick="trocarAba('recomendacoes')">🚚 Reposição por Fornecedor (1 PO/Fornecedor)</button>
-      <button id="btn-tab-pos" class="tab-btn" onclick="trocarAba('pos')">📋 Ciclo de POs (L1→L2→L3 · Resubmissão · Fin.)</button>
-      <button id="btn-tab-min" class="tab-btn" onclick="trocarAba('minimos')">⚙️ Estoque Mínimo (:NivelReposicao)</button>
-      <button id="btn-tab-pol" class="tab-btn" onclick="trocarAba('politica')">⚖️ Política de Faixas (:PolicyChange)</button>
+      <button id="btn-tab-pos" class="tab-btn" onclick="trocarAba('pos')">📋 Ciclo de POs (L1→L2→L3)</button>
+      <button id="btn-tab-min" class="tab-btn" onclick="trocarAba('minimos')">⚙️ Estoque Mínimo (:Nivel-Reposicao)</button>
+      <button id="btn-tab-pol" class="tab-btn" onclick="trocarAba('politica')">⚖️ Política de Faixas - (L1→L2→L3)</button>
     </div>
 
     <!-- ABA 1: RECOMENDAÇÕES AGRUPADAS POR FORNECEDOR (MULTI-ITENS) -->
@@ -43,7 +43,7 @@
           <option value="Todos">Estado PO: Todos</option>
           <option value="PriorityPoS">🚨 PriorityPoS (Direto L3)</option>
           <option value="NewPoS">🆕 NewPoS (Cascata L1 → L2 → L3)</option>
-          <option value="ApprovedPoS">✅ ApprovedPoS (Comprador Submeter)</option>
+          <option value="ApprovedPoS">✅ ApprovedPoS (Aguardando Envio ao Fornecedor)</option>
           <option value="SubmittedPoS">🚚 SubmittedPoS (Recebimento → Financeiro)</option>
           <option value="RejectedPoS">❌ RejectedPoS (Resubmeter ou Cancelar)</option>
           <option value="CancelledPoS">⛔ CancelledPoS (Cancelado)</option>
@@ -101,7 +101,7 @@
       <div class="card-acao" style="margin-bottom:18px;">
         <h3>⚖️ Alteração Governada de Faixas L1 / L2 / L3 (:PolicyChange)</h3>
         <p class="muted" style="font-size:13px; margin-bottom:12px;">
-          As faixas devem ser estritamente contíguas (<code>0 &lt; L1 &lt; L2 &lt; L3</code>). Somente <strong>Administrador</strong> ou <strong>Gerente Geral (L3)</strong> pode aplicar alterações. Cada mudança gera um nó imutável <code>(:PolicyChange)</code> no grafo.
+          As faixas devem ser estritamente contíguas (<code>0 &lt; L1 &lt; L2 &lt; L3</code>). Somente <strong>Gerente Geral</strong>, <strong>Gerente de Compras</strong> (ou Administrador) pode acessar e aplicar alterações. Cada mudança gera um nó imutável <code>(:PolicyChange)</code> no grafo.
         </p>
         <div class="grid-politica">
           <div>
@@ -163,6 +163,6 @@
     </div>
   </div>
 
-  <script src="/web/js/compras.js?v=4"></script>
+  <script src="/web/js/compras.js?v=6"></script>
 </body>
 </html>

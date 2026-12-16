@@ -307,6 +307,24 @@ kbd {
   width: 100%; padding: 11px; border: none; border-radius: 9px; background: #374151;
   color: #e5e7eb; font-size: 14px; font-weight: 600; cursor: pointer;
 }
+.btn-novo-clube {
+  padding: 11px 14px; border: 1px solid #2ecc71; border-radius: 8px;
+  background: rgba(46, 204, 113, 0.16); color: #a9dfbf; font-size: 13px;
+  font-weight: 700; cursor: pointer; white-space: nowrap;
+}
+.btn-novo-clube:hover { background: rgba(46, 204, 113, 0.28); color: #fff; }
+.box-cad-clube {
+  background: #131823; border: 1px solid #2c3e55; border-radius: 10px; padding: 14px;
+}
+.clube-grid-2 { display: grid; grid-template-columns: 1.4fr 0.8fr; gap: 10px; }
+.select-modal {
+  width: 100%; padding: 11px 10px; border-radius: 8px; border: 1px solid #38445c;
+  background: #0f131b; color: #fff; font-size: 14px; margin-bottom: 10px;
+}
+.cli-badge-desc {
+  background: rgba(46, 204, 113, 0.18); color: #2ecc71; border: 1px solid #2ecc71;
+  padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 800; white-space: nowrap;
+}
 
 /* MODAL BUSCA F2 */
 .busca-barra-modal { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }

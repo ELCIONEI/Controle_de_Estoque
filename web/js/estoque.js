@@ -87,6 +87,7 @@ async function salvarProduto(e) {
   formData.append("fabricante", document.getElementById("cad-fab").value.trim());
   formData.append("setor", document.getElementById("cad-setor").value);
   formData.append("fornecedor_id", document.getElementById("cad-fornecedor").value);
+  formData.append("matricula_usuario", usuario?.matricula || "");
 
   const arqImagem = document.getElementById("cad-imagem").files[0];
   if (arqImagem) {
@@ -267,6 +268,10 @@ async function abrirFichaProduto(codigo) {
           }
         }
 
+        const autorHtml = l.cadastrado_por
+          ? `<div>👤 Cadastrado por: <strong>${l.cadastrado_por}</strong>${l.cadastrado_por_matricula ? ` <small class="texto-muted">(${l.cadastrado_por_matricula})</small>` : ""}</div>`
+          : "";
+
         return `
           <div class="lote-card ${l.em_promocao ? "lote-card-promo" : ""}">
             <div class="lote-card-head">
@@ -284,6 +289,7 @@ async function abrirFichaProduto(codigo) {
               <div>⏱️ No estoque: <strong>${l.tempo_estoque_texto}</strong>${l.data_esgotamento ? " (esgotado)" : " (em curso)"}</div>
               <div>🏷️ Em promoção: <strong>${l.tempo_promocao_texto}</strong></div>
               <div>📥 Entrada: ${l.data_entrada || "--"}${esgHtml}</div>
+              ${autorHtml}
             </div>
             ${finHtml}
             ${histPromos}
@@ -411,6 +417,7 @@ async function adicionarNovoLote() {
     data_validade: document.getElementById("novo-lote-val").value.trim(),
     preco_compra: pcTxt ? parseFloat(pcTxt) : null,
     preco_venda: pvTxt ? parseFloat(pvTxt) : null,
+    matricula_usuario: usuario?.matricula || "",
   };
   const resp = await fetch(`/api/estoque/produto/${encodeURIComponent(codigoAtualEdicao)}/lotes`, {
     method: "POST",

@@ -12,15 +12,79 @@
     <div style="display:flex; align-items:center; gap:12px;">
       <img src="/web/assets/markt-plus-icon.webp" alt="Markt-Plus" style="width:42px; height:42px; border-radius:10px;" />
       <div>
-        <h1>Auditoria de Vendas &amp; Cancelamentos (Graph-Native)</h1>
-        <p class="subtitulo">VendaS (Concluída / Cancelada) · Caixa · FormaPagamento · Cliente · CancelamentoS</p>
+        <h1>Auditoria de Vendas &amp; Cancelamentos</h1>
+        <p class="subtitulo">Auditoria por Dia / Mês / Ano · Retenção Operacional Automática de 12 Meses (:ResumoMensalPDV · :ExpurgoRetencao)</p>
       </div>
     </div>
     <button class="btn-voltar" onclick="window.location.href='/'">Voltar ao Menu</button>
   </header>
 
   <main id="conteudo-vendas" class="container" style="display: none;">
-    <!-- KPIs DO GRAFO -->
+    <!-- BARRA DE PERIODO TEMPORAL UNIFICADA (DIA / MES / ANO / 12 MESES) -->
+    <section class="barra-periodo">
+      <div class="periodo-topo">
+        <div class="periodo-controles">
+          <label for="filtro-modo-periodo" class="lbl-periodo">📅 Período:</label>
+          <select id="filtro-modo-periodo" onchange="aoMudarModoPeriodo()">
+            <option value="ultimos_12m">Últimos 12 meses (Janela Ativa)</option>
+            <option value="dia">Por Dia</option>
+            <option value="mes">Por Mês / Ano</option>
+            <option value="ano">Por Ano</option>
+            <option value="periodo">Intervalo (De / Até)</option>
+          </select>
+
+          <div id="ctrl-dia" class="ctrl-dinamico" style="display:none;">
+            <input type="date" id="filtro-dia" onchange="atualizarAuditoriaCompleta()" />
+          </div>
+
+          <div id="ctrl-mes" class="ctrl-dinamico" style="display:none;">
+            <select id="filtro-mes" onchange="atualizarAuditoriaCompleta()">
+              <option value="1">Janeiro</option>
+              <option value="2">Fevereiro</option>
+              <option value="3">Março</option>
+              <option value="4">Abril</option>
+              <option value="5">Maio</option>
+              <option value="6">Junho</option>
+              <option value="7">Julho</option>
+              <option value="8">Agosto</option>
+              <option value="9">Setembro</option>
+              <option value="10">Outubro</option>
+              <option value="11">Novembro</option>
+              <option value="12">Dezembro</option>
+            </select>
+            <select id="filtro-ano-mes" onchange="atualizarAuditoriaCompleta()"></select>
+          </div>
+
+          <div id="ctrl-ano" class="ctrl-dinamico" style="display:none;">
+            <select id="filtro-ano" onchange="atualizarAuditoriaCompleta()"></select>
+          </div>
+
+          <div id="ctrl-intervalo" class="ctrl-dinamico" style="display:none;">
+            <input type="date" id="filtro-data-inicio" onchange="atualizarAuditoriaCompleta()" />
+            <span class="muted">até</span>
+            <input type="date" id="filtro-data-fim" onchange="atualizarAuditoriaCompleta()" />
+          </div>
+        </div>
+
+        <div class="periodo-acoes">
+          <button class="btn-verde-sm" onclick="exportarCsvAtual()">⬇️ Exportar CSV</button>
+          <button class="btn-azul-sm" onclick="atualizarAuditoriaCompleta()">🔄 Atualizar</button>
+        </div>
+      </div>
+
+      <div class="periodo-atalhos">
+        <span class="muted" style="font-size:12px;">Atalhos:</span>
+        <button class="chip-btn" onclick="aplicarAtalho('hoje')">Hoje</button>
+        <button class="chip-btn" onclick="aplicarAtalho('ontem')">Ontem</button>
+        <button class="chip-btn" onclick="aplicarAtalho('mes_atual')">Mês Atual</button>
+        <button class="chip-btn" onclick="aplicarAtalho('ultimos_30d')">Últimos 30 dias</button>
+        <button class="chip-btn" onclick="aplicarAtalho('ultimos_12m')">Últimos 12 meses</button>
+        <span id="badge-periodo-ativo" class="badge-periodo">Carregando período...</span>
+        <span id="badge-retencao-info" class="badge-retencao">⏳ Retenção PDV: 12 meses</span>
+      </div>
+    </section>
+
+    <!-- KPIs DO GRAFO (SINCRONIZADOS COM O PERIODO) -->
     <div class="kpi-grid">
       <div class="kpi-card">
         <small>VENDAS CONCLUÍDAS</small>
@@ -46,7 +110,8 @@
 
     <div class="tabs">
       <button id="btn-tab-vendas" class="tab-btn ativa" onclick="trocarAba('vendas')">🧾 Histórico de Vendas (:VendaS)</button>
-      <button id="btn-tab-cancs" class="tab-btn" onclick="trocarAba('cancelamentos')">🛡️ Auditoria de Cancelamentos de Item (:CancelamentoS)</button>
+      <button id="btn-tab-cancs" class="tab-btn" onclick="trocarAba('cancelamentos')">🛡️ Auditoria de Cancelamentos</button>
+      <button id="btn-tab-retencao" class="tab-btn" onclick="trocarAba('retencao')">⏳ Retenção 12 Meses &amp; Expurgo</button>
     </div>
 
     <!-- ABA 1: VENDAS -->
@@ -84,6 +149,7 @@
     <!-- ABA 2: AUDITORIA DE CANCELAMENTOS -->
     <section id="aba-cancelamentos" class="painel">
       <div class="barra-filtros-canc">
+        <input id="input-busca-canc" type="text" placeholder="Pesquisar por ID, Cupom, Produto, Operador ou Gerente..." autocomplete="off" />
         <select id="filtro-estado-canc">
           <option value="Todos">Estado Cancelamento: Todos</option>
           <option value="CancelamentoPendentE">🟡 Pendentes</option>
@@ -109,6 +175,87 @@
             </tr>
           </thead>
           <tbody id="tbody-cancelamentos"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ABA 3: RETENCAO AUTOMATICA 12 MESES & ARQUIVO MORTO -->
+    <section id="aba-retencao" class="painel">
+      <div class="retencao-banner">
+        <div>
+          <h3>⏳ Política de Retenção Automática dos PDVs — 12 Meses</h3>
+          <p class="muted" style="margin-top:4px; font-size:13px;">
+            Registros detalhados de <strong>Vendas</strong> e <strong>Cancelamentos</strong> anteriores a <strong id="ret-data-corte">--</strong>
+            são <strong>arquivados em JSON fiscal</strong>, consolidados em <code>:ResumoMensalPDV</code> e <strong>deletados automaticamente</strong>
+            do grafo operacional (execução automática na inicialização e a cada 24h).
+          </p>
+        </div>
+        <div id="ret-acoes-gerente" class="retencao-acoes" style="display:none;">
+          <button class="btn-azul-sm" onclick="executarRetencao(true)">🔍 Simular Expurgo</button>
+          <button class="btn-vermelho-sm" onclick="executarRetencao(false)">🧹 Executar Expurgo (&gt; 12m)</button>
+        </div>
+      </div>
+
+      <div id="ret-feedback" class="ret-feedback" style="display:none;"></div>
+
+      <div class="kpi-grid-4">
+        <div class="kpi-card">
+          <small>VENDAS ATIVAS NO GRAFO</small>
+          <div id="ret-vendas-ativas" class="kpi-valor">--</div>
+        </div>
+        <div class="kpi-card">
+          <small>CANCELAMENTOS ATIVOS</small>
+          <div id="ret-cancs-ativos" class="kpi-valor azul">--</div>
+        </div>
+        <div class="kpi-card">
+          <small>EXPIRANDO EM 30 DIAS</small>
+          <div id="ret-expirando" class="kpi-valor amarelo">--</div>
+        </div>
+        <div class="kpi-card">
+          <small>VENCIDOS (&gt; 12 MESES)</small>
+          <div id="ret-vencidos" class="kpi-valor vermelho">--</div>
+        </div>
+      </div>
+
+      <p class="muted" style="font-size:12px; margin-bottom:14px;">
+        Janela operacional atual: registro mais antigo <strong id="ret-mais-antiga">--</strong> · mais recente <strong id="ret-mais-recente">--</strong>
+      </p>
+
+      <h4 class="secao-titulo">📊 Resumos Mensais Consolidados (:ResumoMensalPDV — Histórico Arquivado)</h4>
+      <div class="tabela-wrapper" style="max-height:220px; margin-bottom:18px;">
+        <table>
+          <thead>
+            <tr>
+              <th class="centro">MÊS / ANO</th>
+              <th class="centro">CONCLUÍDAS</th>
+              <th class="centro">CANCELADAS</th>
+              <th class="direita">FATURAMENTO</th>
+              <th class="direita">TICKET MÉDIO</th>
+              <th class="centro">CANC. ITEM</th>
+              <th class="centro">CONSOLIDADO EM</th>
+              <th class="centro">ARQUIVO MORTO</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-resumos-mensais"></tbody>
+        </table>
+      </div>
+
+      <h4 class="secao-titulo">🧾 Log de Expurgos Automáticos e Manuais (:ExpurgoRetencao)</h4>
+      <div class="tabela-wrapper" style="max-height:220px;">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th class="centro">DATA / HORA</th>
+              <th class="centro">DATA CORTE</th>
+              <th class="centro">VENDAS REMOV.</th>
+              <th class="centro">CANC. REMOV.</th>
+              <th class="centro">ORIGEM</th>
+              <th>RESPONSÁVEL</th>
+              <th class="centro">BACKUP JSON</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-historico-expurgos"></tbody>
         </table>
       </div>
     </section>
@@ -161,6 +308,6 @@
     </div>
   </div>
 
-  <script src="/web/js/vendas.js"></script>
+  <script src="/web/js/vendas.js?v=2"></script>
 </body>
 </html>

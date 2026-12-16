@@ -1,12 +1,11 @@
-CargoID,NomeCargo,Descricao,NivelAprovacao,BaseAprovacao,LimiteAprovacao,PermissaoEstoque,PermissaoCompras,PermissaoRH,PermissaoFornecedores,PermissaoVendas,PermissaoLiberacoes,PermissaoPDV
-CRG-01,Administrador,"Acesso global ao sistema, governanca de politicas e aprovacao L3",L3,12500.00,500000.00,true,true,true,true,true,true,true
-CRG-02,Gerente Geral,"Gestao da loja, liberacao de cancelamentos e aprovacao de compras L3",L3,12500.00,500000.00,true,true,true,true,true,true,false
-CRG-03,Gerente de Compras,"Gestao de fornecedores, cotacoes e aprovacao de pedidos L2",L2,5000.00,12500.00,true,true,false,true,true,true,false
-CRG-04,Gerente de RH,"Administracao de pessoal, cargos, admissoes e desligamentos",L1,0.00,5000.00,false,true,true,true,true,true,false
-CRG-05,Supervisor de Caixa,"Supervisao do PDV, autorizacao de cancelamentos e aprovacao L1",L1,0.00,5000.00,false,true,false,false,true,true,true
-CRG-06,Assistente de Compras,Analise de estoque baixo e criacao/resubmissao de pedidos de compra,Nenhum,,,true,true,false,true,false,false,false
-CRG-07,Comprador,Envio de POs aprovados aos fornecedores e negociacao de RFQs,Nenhum,,,true,true,false,true,false,false,false
-CRG-08,Estoquista,"Cadastro, conferencia de lotes, inventario e reposicao de gondolas",Nenhum,,,true,false,false,false,false,false,false
-CRG-09,Conferente de Recebimento,Recebimento fisico de entregas dos fornecedores e entrada de lotes,Nenhum,,,true,true,false,false,false,false,false
-CRG-10,Financeiro,"Conferencia fiscal, pagamento e fechamento de pedidos de compra",Nenhum,,,false,true,false,true,true,false,false
-CRG-11,Operador de Caixa,"Operacao do PDV, registro de vendas e recebimentos",Nenhum,,,false,false,false,false,false,false,true
+CargoID,NomeCargo,Descricao,NivelAprovacao,BaseAprovacao,LimiteAprovacao,PermissaoEstoque,PermissaoCompras,PermissaoRH,PermissaoFornecedores,PermissaoVendas,PermissaoLiberacoes,PermissaoPDV,PermissaoBuscaAvancada
+CRG-01,Administrador,"Acesso global ao sistema, governanca de politicas e aprovacao L3",L3,12500.00,500000.00,true,true,true,true,true,true,false,true
+CRG-02,Gerente Geral,"Gestao da loja, liberacao de cancelamentos e aprovacao de compras L3",L3,12500.00,500000.00,true,true,true,true,true,true,false,true
+CRG-03,Gerente de Compras,"Gestao de fornecedores, cotacoes e aprovacao de pedidos L2",L2,5000.00,12500.00,true,true,false,true,true,true,false,true
+CRG-04,Gerente de RH,"Administracao de pessoal, cargos, admissoes e desligamentos",L1,0.00,5000.00,false,true,true,true,true,true,false,true
+CRG-05,Supervisor de Caixa,"Supervisao do PDV, autorizacao de cancelamentos e aprovacao L1",L1,0.00,5000.00,false,true,false,false,true,true,false,false
+CRG-06,Assistente de Compras,Analise de estoque baixo e criacao/resubmissao de pedidos de compra,Nenhum,,,false,true,false,true,false,false,false,false
+CRG-08,Estoquista,"Cadastro, conferencia de lotes, inventario e reposicao de gondolas",Nenhum,,,true,false,false,false,false,false,false,false
+CRG-09,Conferente de Recebimento,Recebimento fisico de entregas dos fornecedores e entrada de lotes,Nenhum,,,true,true,false,false,false,false,false,false
+CRG-10,Financeiro,"Conferencia fiscal, pagamento e fechamento de pedidos de compra",Nenhum,,,false,true,false,true,true,false,false,false
+CRG-11,Operador de Caixa,"Operacao do PDV, registro de vendas e recebimentos",Nenhum,,,false,false,false,false,false,false,true,false

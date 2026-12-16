@@ -112,6 +112,12 @@ def main() -> int:
             print(f"OK: Database '{args.database}' pronto (database 'neo4j' antigo preservado intacto).")
 
         with driver.session(database=args.database) as sess:
+            # 1b. Limpa eventual GRAPH TYPE Cypher 25 anterior para permitir apoc.schema.assert()
+            try:
+                sess.run("CYPHER 25 ALTER CURRENT GRAPH TYPE SET {}").consume()
+            except Exception:
+                pass
+
             # 2. Executar import Cypher
             stmts = split_cypher(IMPORT_CYPHER.read_text(encoding="utf-8"))
             print(f"Executando {len(stmts)} blocos de importacao em '{args.database}'...")
