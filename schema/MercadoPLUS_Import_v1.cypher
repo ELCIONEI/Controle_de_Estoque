@@ -1,11 +1,13 @@
 // ============================================================================
-// Markt-Plus v1.0 - Graph-Native Data Model Import
+// Markt-Plus — ONTOLOGY_VERSION: v1.5 — Graph-Native Data Model Import
+// Referencia arquitetural: NorthWind PLUS (Marcos Pinedo)
 // ============================================================================
 // Principios aplicados:
 //   1. Proper Noun Nodes (identidade pura em cada entidade)
 //   2. Isotopos para valores mutaveis (NivelEstoque, NivelPedido, NivelReposicao)
 //   3. Lean Nodes / Collections (Estado = Posicao no Grafo)
-//   4. Never Delete Nodes (historico preservado em arestas e colecoes)
+//   4. Never Delete Nodes (historico preservado em arestas e colecoes; excecao
+//      documentada: politica de retencao 12 meses dos PDVs com arquivo morto JSON)
 //   5. Regras como Dados (limites L1/L2/L3 e RBAC nos nos Cargo)
 // ============================================================================
 
@@ -63,6 +65,14 @@ CREATE (fdes:FuncionarioDesligadO {Status: "Desligado"})
 CREATE (emp)-[:TEM_DIRETORIO_FUNCIONARIOS]->(dfun)
 CREATE (dfun)-[:HAS_FUNCIONARIO_ATIVO_STATE]->(fati)
 CREATE (dfun)-[:HAS_FUNCIONARIO_DESLIGADO_STATE]->(fdes)
+
+// Colecoes de Estado: Dependentes (RH — Never Delete)
+CREATE (deps:DependenteS {Name: "DependenteS"})
+CREATE (depa:DependenteAtivO {Status: "Ativo"})
+CREATE (depr:DependenteRemovidO {Status: "Removido"})
+CREATE (emp)-[:TEM_DEPENDENTES]->(deps)
+CREATE (deps)-[:HAS_DEPENDENTE_ATIVO_STATE]->(depa)
+CREATE (deps)-[:HAS_DEPENDENTE_REMOVIDO_STATE]->(depr)
 
 // Colecoes de Estado: Fornecedores
 CREATE (forns:FornecedorS {Name: "FornecedorS"})

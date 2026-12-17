@@ -121,9 +121,11 @@
           <label for="pol-just" style="font-size:12px; color:#ccc; display:block; margin-bottom:4px;">Justificativa obrigatória:</label>
           <input id="pol-just" type="text" style="width:100%;" placeholder="Ex: Reajuste de alçadas para compras de fim de ano" />
         </div>
-        <div style="margin-top:12px;">
+        <div style="margin-top:12px; display:flex; gap:10px; flex-wrap:wrap;">
+          <button class="btn-azul" onclick="ensaiarWhatIfFaixas()">🔮 Ensaiar What-If (Sem Gravar)</button>
           <button class="btn-verde" onclick="salvarPoliticaFaixas()">Aplicar Alteração Governada</button>
         </div>
+        <div id="whatif-box" style="display:none; margin-top:14px; background:#141720; border:1px solid #2e86c1; border-radius:10px; padding:14px;"></div>
       </div>
 
       <div class="card-acao">
@@ -163,6 +165,6 @@
     </div>
   </div>
 
-  <script src="/web/js/compras.js?v=6"></script>
+  <script src="/web/js/compras.js?v=7"></script>
 </body>
 </html>

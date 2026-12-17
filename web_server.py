@@ -831,12 +831,36 @@ def atualizar_minimo_web(codigo_barras: str, dados: AtualizarMinimoRequest):
         raise HTTPException(status_code=500, detail="Falha ao atualizar o estoque mínimo no Neo4j.")
     return {"mensagem": "Estoque mínimo atualizado e estado do produto recalculado!"}
 
+class WhatIfFaixasRequest(BaseModel):
+    l1: float
+    l2: float
+    l3: float
+    dias_historico: Optional[int] = 90
+
+
 @app.get("/api/compras/faixas")
 def faixas_aprovacao_web():
     return {
         "faixas": db.obter_faixas_aprovacao(),
         "historico": db.listar_historico_politicas(),
     }
+
+@app.post("/api/compras/faixas/what-if")
+def what_if_faixas_web(dados: WhatIfFaixasRequest):
+    res = db.simular_what_if_faixas_aprovacao(dados.l1, dados.l2, dados.l3, dados.dias_historico or 90)
+    if "erro" in res:
+        raise HTTPException(status_code=400, detail=res["erro"])
+    return res
+
+@app.get("/api/governanca/templates")
+def listar_templates_governanca_web():
+    from template_loader import carregar_templates, ONTOLOGY_VERSION
+    return {"ontology_version": ONTOLOGY_VERSION, "templates": carregar_templates()}
+
+@app.get("/api/governanca/readiness")
+def readiness_check_web():
+    from tests.readiness_check import executar_readiness_check
+    return executar_readiness_check(verbose=False)
 
 @app.put("/api/compras/faixas")
 def alterar_faixas_web(dados: AlterarFaixasRequest):

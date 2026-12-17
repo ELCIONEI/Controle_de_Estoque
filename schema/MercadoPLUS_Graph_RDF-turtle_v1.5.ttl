@@ -1,0 +1,1076 @@
+# ============================================================================
+# Markt-Plus — RDF/OWL Ontology (ONTOLOGY_VERSION: v1.5)
+# Gerado em sincronia estrita com schema/MercadoPLUS_GraphType_v1.cypher
+# Referencia arquitetural: NorthWind PLUS (Marcos Pinedo)
+# ============================================================================
+@prefix :     <http://marktplus.local/ontology#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+<http://marktplus.local/ontology> a owl:Ontology ;
+    owl:versionInfo "v1.5" ;
+    rdfs:label "Markt-Plus Graph-Native Ontology"@pt-BR ;
+    rdfs:comment "Ontologia Graph-Native do ERP Markt-Plus (Supermercado & PDV sobre Neo4j Cypher 25)."@pt-BR .
+
+# ------- Top-Level Classes (Proper Noun Nodes vs Collections) -------
+:Entity a owl:Class ;
+    rdfs:label "Entity"@en ;
+    rdfs:comment "Proper Noun Node que guarda identidade pura da entidade de negocio."@pt-BR .
+
+:Collection a owl:Class ;
+    rdfs:label "Collection"@en ;
+    rdfs:comment "Lean Node / Hub de estado ou conjunto explicito (PascalCase terminando em maiuscula)."@pt-BR .
+
+# ------- Node Classes -------
+:Empresa a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :EmpresaID ) ;
+    rdfs:comment "Entidade raiz que representa a matriz do supermercado Markt-Plus."@pt-BR .
+
+:Estoque a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :EstoqueID ) ;
+    rdfs:comment "Unidade central de controle de estoque conectada aos setores, produtos e lotes."@pt-BR .
+
+:Setor a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :SetorID ) ;
+    rdfs:comment "Departamento/categoria comercial do supermercado (ex.: Mercearia, Bebidas, Frios)."@pt-BR .
+
+:Fabricante a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :FabricanteID ) ;
+    rdfs:comment "Marca ou industria fabricante dos produtos comercializados."@pt-BR .
+
+:Fornecedor a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :FornecedorID ) ;
+    rdfs:comment "Parceiro comercial que fornece produtos e recebe Pedidos de Compra (POs)."@pt-BR .
+
+:Contato a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :ContatoID ) ;
+    rdfs:comment "Informacoes de contato (telefone, e-mail, responsavel) separadas das entidades principais."@pt-BR .
+
+:Endereco a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :EnderecoID ) ;
+    rdfs:comment "Endereco fisico normalizado (logradouro, bairro, cidade, UF, CEP) separado das entidades."@pt-BR .
+
+:Produto a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :ProdutoID ) ;
+    rdfs:comment "Proper Noun Node de identidade do produto (EAN, nome, preco, peso). Estoque vive em isotopos."@pt-BR .
+
+:Lote a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :LoteID ) ;
+    rdfs:comment "Lote fisico de um produto com validade, fabricacao, preco de compra/venda e baixa FEFO."@pt-BR .
+
+:PromocaoLote a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :PromocaoID ) ;
+    rdfs:comment "Registro historico de periodo promocional aplicado a um lote especifico."@pt-BR .
+
+:NivelEstoque a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :ProdutoID ) ;
+    rdfs:comment "Isotopo mutavel que armazena a quantidade fisica atual em estoque (protegido por apoc.lock.nodes)."@pt-BR .
+
+:NivelPedido a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :ProdutoID ) ;
+    rdfs:comment "Isotopo mutavel que armazena a quantidade atualmente em transito em Pedidos de Compra."@pt-BR .
+
+:NivelReposicao a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :ProdutoID ) ;
+    rdfs:comment "Isotopo mutavel que armazena o ponto minimo de reposicao (estoque minimo) do produto."@pt-BR .
+
+:Cargo a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :CargoID ) ;
+    rdfs:comment "Papel organizacional que carrega permissoes RBAC e faixas financeiras L1/L2/L3 (Regras como Dados)."@pt-BR .
+
+:Pessoa a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :PessoaID ) ;
+    rdfs:comment "Dados pessoais (CPF cifrado Fernet LGPD, genero, estado civil, naturalidade, nascimento) separados de Funcionario."@pt-BR .
+
+:Dependente a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :DependenteID ) ;
+    rdfs:comment "Dependente familiar vinculado a uma Pessoa (Never Delete via DependenteAtivO / DependenteRemovidO)."@pt-BR .
+
+:Funcionario a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :FuncionarioID ) ;
+    rdfs:comment "Identidade corporativa do colaborador (matricula, senha hash PBKDF2, jornada e sobrescrita opcional de permissoes)."@pt-BR .
+
+:Caixa a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :CaixaID ) ;
+    rdfs:comment "Terminal fisico de Frente de Caixa (PDV 01 a 06)."@pt-BR .
+
+:FormaPagamento a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :FormaPagamentoID ) ;
+    rdfs:comment "Modalidade de pagamento aceita no PDV (Dinheiro, PIX, Debito, Credito, Vale)."@pt-BR .
+
+:Transportadora a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :TransportadoraID ) ;
+    rdfs:comment "Empresa responsavel pela entrega logistica dos Pedidos de Compra."@pt-BR .
+
+:Cliente a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :ClienteID ) ;
+    rdfs:comment "Cliente do Clube Markt-Plus (CPF/CNPJ, nivel de fidelidade e desconto automatico no PDV)."@pt-BR .
+
+:Venda a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :VendaID ) ;
+    rdfs:comment "Cupom de venda registrado no PDV por um Operador de Caixa (itens na aresta CONTEM_ITEM)."@pt-BR .
+
+:PedidoCompra a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :PONumber ) ;
+    rdfs:comment "Pedido de Compra (PO) governado em cascata L1 -> L2 -> L3, recebimento fisico e pagamento financeiro."@pt-BR .
+
+:SolicitacaoCancelamento a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :CancelamentoID ) ;
+    rdfs:comment "Pedido de cancelamento de item no PDV auditado com decisao de supervisor/gerente."@pt-BR .
+
+:PolicyChange a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :PolicyChangeID ) ;
+    rdfs:comment "Registro imutavel de alteracao governada nas faixas de aprovacao L1/L2/L3."@pt-BR .
+
+:RegistroPonto a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :PontoID ) ;
+    rdfs:comment "Folha diaria de ponto eletronico (4 batidas cronologicas, horas trabalhadas e saldo no banco de horas)."@pt-BR .
+
+:Premiacao a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :PremiacaoID ) ;
+    rdfs:comment "Reconhecimento gerencial auditavel concedido a um funcionario (merito, pontualidade, vendas, lideranca)."@pt-BR .
+
+:ResumoMensalPDV a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :AnoMes ) ;
+    rdfs:comment "Consolidacao mensal imutavel preservada no grafo quando vendas antigas (>12m) sao arquivadas em JSON."@pt-BR .
+
+:ExpurgoRetencao a owl:Class ;
+    rdfs:subClassOf :Entity ;
+    owl:hasKey ( :ExpurgoID ) ;
+    rdfs:comment "Log imutavel de auditoria de cada ciclo automatico ou manual da politica de retencao de 12 meses dos PDVs."@pt-BR .
+
+:SetoreS a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Name ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'SetoreS' no grafo Markt-Plus."@pt-BR .
+
+:FabricanteS a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Name ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'FabricanteS' no grafo Markt-Plus."@pt-BR .
+
+:TransportadoraS a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Name ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'TransportadoraS' no grafo Markt-Plus."@pt-BR .
+
+:ClienteS a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Name ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'ClienteS' no grafo Markt-Plus."@pt-BR .
+
+:FormaPagamentoS a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Name ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'FormaPagamentoS' no grafo Markt-Plus."@pt-BR .
+
+:CargoS a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Name ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'CargoS' no grafo Markt-Plus."@pt-BR .
+
+:ProdutoS a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Name ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'ProdutoS' no grafo Markt-Plus."@pt-BR .
+
+:ProdutoDisponiveL a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Status ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'ProdutoDisponiveL' no grafo Markt-Plus."@pt-BR .
+
+:ProdutoEstoqueBaixO a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Status ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'ProdutoEstoqueBaixO' no grafo Markt-Plus."@pt-BR .
+
+:ProdutoEsgotadO a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Status ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'ProdutoEsgotadO' no grafo Markt-Plus."@pt-BR .
+
+:ProdutoDescontinuadO a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Status ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'ProdutoDescontinuadO' no grafo Markt-Plus."@pt-BR .
+
+:LoteS a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Name ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'LoteS' no grafo Markt-Plus."@pt-BR .
+
+:LoteAtivO a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Status ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'LoteAtivO' no grafo Markt-Plus."@pt-BR .
+
+:LoteEmPromocaO a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Status ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'LoteEmPromocaO' no grafo Markt-Plus."@pt-BR .
+
+:LoteEsgotadO a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Status ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'LoteEsgotadO' no grafo Markt-Plus."@pt-BR .
+
+:LoteVencidO a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Status ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'LoteVencidO' no grafo Markt-Plus."@pt-BR .
+
+:DiretorioFuncionarioS a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Name ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'DiretorioFuncionarioS' no grafo Markt-Plus."@pt-BR .
+
+:FuncionarioAtivO a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Status ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'FuncionarioAtivO' no grafo Markt-Plus."@pt-BR .
+
+:FuncionarioDesligadO a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Status ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'FuncionarioDesligadO' no grafo Markt-Plus."@pt-BR .
+
+:DependenteS a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Name ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'DependenteS' no grafo Markt-Plus."@pt-BR .
+
+:DependenteAtivO a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Status ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'DependenteAtivO' no grafo Markt-Plus."@pt-BR .
+
+:DependenteRemovidO a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Status ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'DependenteRemovidO' no grafo Markt-Plus."@pt-BR .
+
+:FornecedorS a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Name ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'FornecedorS' no grafo Markt-Plus."@pt-BR .
+
+:FornecedorAtivO a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Status ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'FornecedorAtivO' no grafo Markt-Plus."@pt-BR .
+
+:FornecedorInativO a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Status ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'FornecedorInativO' no grafo Markt-Plus."@pt-BR .
+
+:CaixaS a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Name ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'CaixaS' no grafo Markt-Plus."@pt-BR .
+
+:CaixaAtivO a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Status ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'CaixaAtivO' no grafo Markt-Plus."@pt-BR .
+
+:CaixaManutencaO a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Status ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'CaixaManutencaO' no grafo Markt-Plus."@pt-BR .
+
+:VendaS a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Name ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'VendaS' no grafo Markt-Plus."@pt-BR .
+
+:VendaConcluidA a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Status ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'VendaConcluidA' no grafo Markt-Plus."@pt-BR .
+
+:VendaCanceladA a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Status ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'VendaCanceladA' no grafo Markt-Plus."@pt-BR .
+
+:CancelamentoS a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Name ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'CancelamentoS' no grafo Markt-Plus."@pt-BR .
+
+:CancelamentoPendentE a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Status ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'CancelamentoPendentE' no grafo Markt-Plus."@pt-BR .
+
+:CancelamentoAprovadO a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Status ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'CancelamentoAprovadO' no grafo Markt-Plus."@pt-BR .
+
+:CancelamentoNegadO a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Status ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'CancelamentoNegadO' no grafo Markt-Plus."@pt-BR .
+
+:PoS a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Name ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'PoS' no grafo Markt-Plus."@pt-BR .
+
+:NewPoS a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Name ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'NewPoS' no grafo Markt-Plus."@pt-BR .
+
+:PriorityPoS a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Name ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'PriorityPoS' no grafo Markt-Plus."@pt-BR .
+
+:ApprovedPoS a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Name ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'ApprovedPoS' no grafo Markt-Plus."@pt-BR .
+
+:SubmittedPoS a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Name ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'SubmittedPoS' no grafo Markt-Plus."@pt-BR .
+
+:RejectedPoS a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Name ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'RejectedPoS' no grafo Markt-Plus."@pt-BR .
+
+:CancelledPoS a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Name ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'CancelledPoS' no grafo Markt-Plus."@pt-BR .
+
+:ClosedPoS a owl:Class ;
+    rdfs:subClassOf :Collection ;
+    owl:hasKey ( :Name ) ;
+    rdfs:comment "Colecao de estado/dominio (Lean Node) 'ClosedPoS' no grafo Markt-Plus."@pt-BR .
+
+# ------- Relationship Object Properties -------
+:TEM_ESTOQUE a owl:ObjectProperty ;
+    rdfs:domain :Empresa ;
+    rdfs:range :Estoque ;
+    rdfs:comment "Relacionamento direcionado de :Empresa para :Estoque."@pt-BR .
+
+:TEM_SETORES a owl:ObjectProperty ;
+    rdfs:domain :Empresa ;
+    rdfs:range :SetoreS ;
+    rdfs:comment "Relacionamento direcionado de :Empresa para :SetoreS."@pt-BR .
+
+:TEM_FABRICANTES a owl:ObjectProperty ;
+    rdfs:domain :Empresa ;
+    rdfs:range :FabricanteS ;
+    rdfs:comment "Relacionamento direcionado de :Empresa para :FabricanteS."@pt-BR .
+
+:TEM_TRANSPORTADORAS a owl:ObjectProperty ;
+    rdfs:domain :Empresa ;
+    rdfs:range :TransportadoraS ;
+    rdfs:comment "Relacionamento direcionado de :Empresa para :TransportadoraS."@pt-BR .
+
+:TEM_CLIENTES a owl:ObjectProperty ;
+    rdfs:domain :Empresa ;
+    rdfs:range :ClienteS ;
+    rdfs:comment "Relacionamento direcionado de :Empresa para :ClienteS."@pt-BR .
+
+:TEM_FORMAS_PAGAMENTO a owl:ObjectProperty ;
+    rdfs:domain :Empresa ;
+    rdfs:range :FormaPagamentoS ;
+    rdfs:comment "Relacionamento direcionado de :Empresa para :FormaPagamentoS."@pt-BR .
+
+:TEM_CARGOS a owl:ObjectProperty ;
+    rdfs:domain :Empresa ;
+    rdfs:range :CargoS ;
+    rdfs:comment "Relacionamento direcionado de :Empresa para :CargoS."@pt-BR .
+
+:TEM_DIRETORIO_FUNCIONARIOS a owl:ObjectProperty ;
+    rdfs:domain :Empresa ;
+    rdfs:range :DiretorioFuncionarioS ;
+    rdfs:comment "Relacionamento direcionado de :Empresa para :DiretorioFuncionarioS."@pt-BR .
+
+:TEM_DEPENDENTES a owl:ObjectProperty ;
+    rdfs:domain :Empresa ;
+    rdfs:range :DependenteS ;
+    rdfs:comment "Relacionamento direcionado de :Empresa para :DependenteS."@pt-BR .
+
+:TEM_FORNECEDORES a owl:ObjectProperty ;
+    rdfs:domain :Empresa ;
+    rdfs:range :FornecedorS ;
+    rdfs:comment "Relacionamento direcionado de :Empresa para :FornecedorS."@pt-BR .
+
+:TEM_CAIXAS a owl:ObjectProperty ;
+    rdfs:domain :Empresa ;
+    rdfs:range :CaixaS ;
+    rdfs:comment "Relacionamento direcionado de :Empresa para :CaixaS."@pt-BR .
+
+:TEM_VENDAS a owl:ObjectProperty ;
+    rdfs:domain :Empresa ;
+    rdfs:range :VendaS ;
+    rdfs:comment "Relacionamento direcionado de :Empresa para :VendaS."@pt-BR .
+
+:TEM_CANCELAMENTOS a owl:ObjectProperty ;
+    rdfs:domain :Empresa ;
+    rdfs:range :CancelamentoS ;
+    rdfs:comment "Relacionamento direcionado de :Empresa para :CancelamentoS."@pt-BR .
+
+:TEM_PEDIDOS_COMPRA a owl:ObjectProperty ;
+    rdfs:domain :Empresa ;
+    rdfs:range :PoS ;
+    rdfs:comment "Relacionamento direcionado de :Empresa para :PoS."@pt-BR .
+
+:CONTROLA_SETOR a owl:ObjectProperty ;
+    rdfs:domain :Estoque ;
+    rdfs:range :Setor ;
+    rdfs:comment "Relacionamento direcionado de :Estoque para :Setor."@pt-BR .
+
+:TEM_PRODUTOS a owl:ObjectProperty ;
+    rdfs:domain :Estoque ;
+    rdfs:range :ProdutoS ;
+    rdfs:comment "Relacionamento direcionado de :Estoque para :ProdutoS."@pt-BR .
+
+:TEM_SETOR a owl:ObjectProperty ;
+    rdfs:domain :SetoreS ;
+    rdfs:range :Setor ;
+    rdfs:comment "Relacionamento direcionado de :SetoreS para :Setor."@pt-BR .
+
+:TEM_FABRICANTE a owl:ObjectProperty ;
+    rdfs:domain :FabricanteS ;
+    rdfs:range :Fabricante ;
+    rdfs:comment "Relacionamento direcionado de :FabricanteS para :Fabricante."@pt-BR .
+
+:TEM_ESTADO_DISPONIVEL a owl:ObjectProperty ;
+    rdfs:domain :ProdutoS ;
+    rdfs:range :ProdutoDisponiveL ;
+    rdfs:comment "Relacionamento direcionado de :ProdutoS para :ProdutoDisponiveL."@pt-BR .
+
+:TEM_ESTADO_ESTOQUE_BAIXO a owl:ObjectProperty ;
+    rdfs:domain :ProdutoS ;
+    rdfs:range :ProdutoEstoqueBaixO ;
+    rdfs:comment "Relacionamento direcionado de :ProdutoS para :ProdutoEstoqueBaixO."@pt-BR .
+
+:TEM_ESTADO_ESGOTADO a owl:ObjectProperty ;
+    rdfs:domain :ProdutoS ;
+    rdfs:range :ProdutoEsgotadO ;
+    rdfs:comment "Relacionamento direcionado de :ProdutoS para :ProdutoEsgotadO."@pt-BR .
+
+:TEM_ESTADO_DESCONTINUADO a owl:ObjectProperty ;
+    rdfs:domain :ProdutoS ;
+    rdfs:range :ProdutoDescontinuadO ;
+    rdfs:comment "Relacionamento direcionado de :ProdutoS para :ProdutoDescontinuadO."@pt-BR .
+
+:IS_PRODUTO_DISPONIVEL a owl:ObjectProperty ;
+    rdfs:domain :ProdutoDisponiveL ;
+    rdfs:range :Produto ;
+    rdfs:comment "Posiciona o Produto na colecao de estado Disponivel (acima do estoque minimo)."@pt-BR .
+
+:IS_PRODUTO_ESTOQUE_BAIXO a owl:ObjectProperty ;
+    rdfs:domain :ProdutoEstoqueBaixO ;
+    rdfs:range :Produto ;
+    rdfs:comment "Posiciona o Produto na colecao Estoque Baixo (elegivel para reposicao)."@pt-BR .
+
+:IS_PRODUTO_ESGOTADO a owl:ObjectProperty ;
+    rdfs:domain :ProdutoEsgotadO ;
+    rdfs:range :Produto ;
+    rdfs:comment "Posiciona o Produto na colecao Esgotado (quantidade fisica igual a zero)."@pt-BR .
+
+:IS_PRODUTO_DESCONTINUADO a owl:ObjectProperty ;
+    rdfs:domain :ProdutoDescontinuadO ;
+    rdfs:range :Produto ;
+    rdfs:comment "Posiciona o Produto na colecao Descontinuado (Never Delete)."@pt-BR .
+
+:CONTEM_PRODUTO a owl:ObjectProperty ;
+    rdfs:domain :Setor ;
+    rdfs:range :Produto ;
+    rdfs:comment "Relacionamento direcionado de :Setor para :Produto."@pt-BR .
+
+:PERTENCE_AO_SETOR a owl:ObjectProperty ;
+    rdfs:domain :Produto ;
+    rdfs:range :Setor ;
+    rdfs:comment "Relacionamento direcionado de :Produto para :Setor."@pt-BR .
+
+:FABRICADO_POR a owl:ObjectProperty ;
+    rdfs:domain :Produto ;
+    rdfs:range :Fabricante ;
+    rdfs:comment "Relacionamento direcionado de :Produto para :Fabricante."@pt-BR .
+
+:TEM_FORNECEDOR_PRINCIPAL a owl:ObjectProperty ;
+    rdfs:domain :Produto ;
+    rdfs:range :Fornecedor ;
+    rdfs:comment "Relacionamento direcionado de :Produto para :Fornecedor."@pt-BR .
+
+:FORNECE_PRODUTO a owl:ObjectProperty ;
+    rdfs:domain :Fornecedor ;
+    rdfs:range :Produto ;
+    rdfs:comment "Relacionamento direcionado de :Fornecedor para :Produto."@pt-BR .
+
+:TEM_NIVEL_ESTOQUE a owl:ObjectProperty ;
+    rdfs:domain :Produto ;
+    rdfs:range :NivelEstoque ;
+    rdfs:comment "Liga o Produto ao seu isotopo mutavel NivelEstoque."@pt-BR .
+
+:TEM_NIVEL_PEDIDO a owl:ObjectProperty ;
+    rdfs:domain :Produto ;
+    rdfs:range :NivelPedido ;
+    rdfs:comment "Liga o Produto ao seu isotopo mutavel NivelPedido."@pt-BR .
+
+:TEM_NIVEL_REPOSICAO a owl:ObjectProperty ;
+    rdfs:domain :Produto ;
+    rdfs:range :NivelReposicao ;
+    rdfs:comment "Liga o Produto ao seu isotopo mutavel NivelReposicao."@pt-BR .
+
+:TEM_LOTE a owl:ObjectProperty ;
+    rdfs:domain :Produto ;
+    rdfs:range :Lote ;
+    rdfs:comment "Liga o Produto aos seus Lotes fisicos (consumidos por ordem FEFO)."@pt-BR .
+
+:TEM_LOTES a owl:ObjectProperty ;
+    rdfs:domain :Estoque ;
+    rdfs:range :LoteS ;
+    rdfs:comment "Relacionamento direcionado de :Estoque para :LoteS."@pt-BR .
+
+:TEM_ESTADO_LOTE_ATIVO a owl:ObjectProperty ;
+    rdfs:domain :LoteS ;
+    rdfs:range :LoteAtivO ;
+    rdfs:comment "Relacionamento direcionado de :LoteS para :LoteAtivO."@pt-BR .
+
+:TEM_ESTADO_LOTE_PROMOCAO a owl:ObjectProperty ;
+    rdfs:domain :LoteS ;
+    rdfs:range :LoteEmPromocaO ;
+    rdfs:comment "Relacionamento direcionado de :LoteS para :LoteEmPromocaO."@pt-BR .
+
+:TEM_ESTADO_LOTE_ESGOTADO a owl:ObjectProperty ;
+    rdfs:domain :LoteS ;
+    rdfs:range :LoteEsgotadO ;
+    rdfs:comment "Relacionamento direcionado de :LoteS para :LoteEsgotadO."@pt-BR .
+
+:TEM_ESTADO_LOTE_VENCIDO a owl:ObjectProperty ;
+    rdfs:domain :LoteS ;
+    rdfs:range :LoteVencidO ;
+    rdfs:comment "Relacionamento direcionado de :LoteS para :LoteVencidO."@pt-BR .
+
+:IS_LOTE_ATIVO a owl:ObjectProperty ;
+    rdfs:domain :LoteAtivO ;
+    rdfs:range :Lote ;
+    rdfs:comment "Relacionamento direcionado de :LoteAtivO para :Lote."@pt-BR .
+
+:IS_LOTE_EM_PROMOCAO a owl:ObjectProperty ;
+    rdfs:domain :LoteEmPromocaO ;
+    rdfs:range :Lote ;
+    rdfs:comment "Relacionamento direcionado de :LoteEmPromocaO para :Lote."@pt-BR .
+
+:IS_LOTE_ESGOTADO a owl:ObjectProperty ;
+    rdfs:domain :LoteEsgotadO ;
+    rdfs:range :Lote ;
+    rdfs:comment "Relacionamento direcionado de :LoteEsgotadO para :Lote."@pt-BR .
+
+:IS_LOTE_VENCIDO a owl:ObjectProperty ;
+    rdfs:domain :LoteVencidO ;
+    rdfs:range :Lote ;
+    rdfs:comment "Relacionamento direcionado de :LoteVencidO para :Lote."@pt-BR .
+
+:TEVE_PROMOCAO a owl:ObjectProperty ;
+    rdfs:domain :Lote ;
+    rdfs:range :PromocaoLote ;
+    rdfs:comment "Liga o Lote aos seus periodos promocionais (PromocaoLote)."@pt-BR .
+
+:LOTE_CADASTRADO_POR a owl:ObjectProperty ;
+    rdfs:domain :Lote ;
+    rdfs:range :Funcionario ;
+    rdfs:comment "Audita qual Funcionario cadastrou o Lote e em qual DataHora."@pt-BR .
+
+:GEROU_LOTE a owl:ObjectProperty ;
+    rdfs:domain :PedidoCompra ;
+    rdfs:range :Lote ;
+    rdfs:comment "Rastreia qual PedidoCompra originou a entrada do Lote no recebimento fisico."@pt-BR .
+
+:BAIXOU_DO_LOTE a owl:ObjectProperty ;
+    rdfs:domain :Venda ;
+    rdfs:range :Lote ;
+    rdfs:comment "Registra a baixa FEFO de cada Venda sobre um Lote com quantidade, preco praticado e flag promocional."@pt-BR .
+
+:HAS_FORNECEDOR_ATIVO_STATE a owl:ObjectProperty ;
+    rdfs:domain :FornecedorS ;
+    rdfs:range :FornecedorAtivO ;
+    rdfs:comment "Relacionamento direcionado de :FornecedorS para :FornecedorAtivO."@pt-BR .
+
+:HAS_FORNECEDOR_INATIVO_STATE a owl:ObjectProperty ;
+    rdfs:domain :FornecedorS ;
+    rdfs:range :FornecedorInativO ;
+    rdfs:comment "Relacionamento direcionado de :FornecedorS para :FornecedorInativO."@pt-BR .
+
+:IS_FORNECEDOR_ATIVO a owl:ObjectProperty ;
+    rdfs:domain :FornecedorAtivO ;
+    rdfs:range :Fornecedor ;
+    rdfs:comment "Relacionamento direcionado de :FornecedorAtivO para :Fornecedor."@pt-BR .
+
+:IS_FORNECEDOR_INATIVO a owl:ObjectProperty ;
+    rdfs:domain :FornecedorInativO ;
+    rdfs:range :Fornecedor ;
+    rdfs:comment "Relacionamento direcionado de :FornecedorInativO para :Fornecedor."@pt-BR .
+
+:TEM_CONTATO a owl:ObjectProperty ;
+    rdfs:domain :Fornecedor ;
+    rdfs:range :Contato ;
+    rdfs:comment "Relacionamento direcionado de :Fornecedor para :Contato."@pt-BR .
+
+:TEM_ENDERECO_FORNECEDOR a owl:ObjectProperty ;
+    rdfs:domain :Fornecedor ;
+    rdfs:range :Endereco ;
+    rdfs:comment "Relacionamento direcionado de :Fornecedor para :Endereco."@pt-BR .
+
+:FORNECE_PARA a owl:ObjectProperty ;
+    rdfs:domain :Fornecedor ;
+    rdfs:range :Setor ;
+    rdfs:comment "Relacionamento direcionado de :Fornecedor para :Setor."@pt-BR .
+
+:HAS_FUNCIONARIO_ATIVO_STATE a owl:ObjectProperty ;
+    rdfs:domain :DiretorioFuncionarioS ;
+    rdfs:range :FuncionarioAtivO ;
+    rdfs:comment "Relacionamento direcionado de :DiretorioFuncionarioS para :FuncionarioAtivO."@pt-BR .
+
+:HAS_FUNCIONARIO_DESLIGADO_STATE a owl:ObjectProperty ;
+    rdfs:domain :DiretorioFuncionarioS ;
+    rdfs:range :FuncionarioDesligadO ;
+    rdfs:comment "Relacionamento direcionado de :DiretorioFuncionarioS para :FuncionarioDesligadO."@pt-BR .
+
+:IS_FUNCIONARIO_ATIVO a owl:ObjectProperty ;
+    rdfs:domain :FuncionarioAtivO ;
+    rdfs:range :Funcionario ;
+    rdfs:comment "Relacionamento direcionado de :FuncionarioAtivO para :Funcionario."@pt-BR .
+
+:IS_FUNCIONARIO_DESLIGADO a owl:ObjectProperty ;
+    rdfs:domain :FuncionarioDesligadO ;
+    rdfs:range :Funcionario ;
+    rdfs:comment "Relacionamento direcionado de :FuncionarioDesligadO para :Funcionario."@pt-BR .
+
+:TEM_CARGO a owl:ObjectProperty ;
+    rdfs:domain :CargoS ;
+    rdfs:range :Cargo ;
+    rdfs:comment "Relacionamento direcionado de :CargoS para :Cargo."@pt-BR .
+
+:CARGO_ATIVO a owl:ObjectProperty ;
+    rdfs:domain :Cargo ;
+    rdfs:range :Funcionario ;
+    rdfs:comment "Indica o Cargo atualmente ocupado pelo Funcionario."@pt-BR .
+
+:CARGO_ANTERIOR a owl:ObjectProperty ;
+    rdfs:domain :Cargo ;
+    rdfs:range :Funcionario ;
+    rdfs:comment "Preserva o historico temporal (Desde/Ate) de cargos anteriores do Funcionario."@pt-BR .
+
+:TEM_PESSOA a owl:ObjectProperty ;
+    rdfs:domain :Funcionario ;
+    rdfs:range :Pessoa ;
+    rdfs:comment "Relacionamento direcionado de :Funcionario para :Pessoa."@pt-BR .
+
+:TEM_ENDERECO_PESSOA a owl:ObjectProperty ;
+    rdfs:domain :Pessoa ;
+    rdfs:range :Endereco ;
+    rdfs:comment "Relacionamento direcionado de :Pessoa para :Endereco."@pt-BR .
+
+:TEM_DEPENDENTE a owl:ObjectProperty ;
+    rdfs:domain :Pessoa ;
+    rdfs:range :Dependente ;
+    rdfs:comment "Vincula a Pessoa aos seus Dependentes familiares."@pt-BR .
+
+:HAS_DEPENDENTE_ATIVO_STATE a owl:ObjectProperty ;
+    rdfs:domain :DependenteS ;
+    rdfs:range :DependenteAtivO ;
+    rdfs:comment "Relacionamento direcionado de :DependenteS para :DependenteAtivO."@pt-BR .
+
+:HAS_DEPENDENTE_REMOVIDO_STATE a owl:ObjectProperty ;
+    rdfs:domain :DependenteS ;
+    rdfs:range :DependenteRemovidO ;
+    rdfs:comment "Relacionamento direcionado de :DependenteS para :DependenteRemovidO."@pt-BR .
+
+:IS_DEPENDENTE_ATIVO a owl:ObjectProperty ;
+    rdfs:domain :DependenteAtivO ;
+    rdfs:range :Dependente ;
+    rdfs:comment "Posiciona o Dependente como ativo no cadastro de RH."@pt-BR .
+
+:IS_DEPENDENTE_REMOVIDO a owl:ObjectProperty ;
+    rdfs:domain :DependenteRemovidO ;
+    rdfs:range :Dependente ;
+    rdfs:comment "Arquiva o Dependente removido sem deleta-lo do grafo (Never Delete)."@pt-BR .
+
+:TRABALHA_NA a owl:ObjectProperty ;
+    rdfs:domain :Funcionario ;
+    rdfs:range :Empresa ;
+    rdfs:comment "Relacionamento direcionado de :Funcionario para :Empresa."@pt-BR .
+
+:REPORTA_PARA a owl:ObjectProperty ;
+    rdfs:domain :Funcionario ;
+    rdfs:range :Funcionario ;
+    rdfs:comment "Define a hierarquia direta entre Funcionario subordinado e seu Supervisor/Gerente."@pt-BR .
+
+:HAS_CAIXA_ATIVO_STATE a owl:ObjectProperty ;
+    rdfs:domain :CaixaS ;
+    rdfs:range :CaixaAtivO ;
+    rdfs:comment "Relacionamento direcionado de :CaixaS para :CaixaAtivO."@pt-BR .
+
+:HAS_CAIXA_MANUTENCAO_STATE a owl:ObjectProperty ;
+    rdfs:domain :CaixaS ;
+    rdfs:range :CaixaManutencaO ;
+    rdfs:comment "Relacionamento direcionado de :CaixaS para :CaixaManutencaO."@pt-BR .
+
+:IS_CAIXA_ATIVO a owl:ObjectProperty ;
+    rdfs:domain :CaixaAtivO ;
+    rdfs:range :Caixa ;
+    rdfs:comment "Relacionamento direcionado de :CaixaAtivO para :Caixa."@pt-BR .
+
+:IS_CAIXA_MANUTENCAO a owl:ObjectProperty ;
+    rdfs:domain :CaixaManutencaO ;
+    rdfs:range :Caixa ;
+    rdfs:comment "Relacionamento direcionado de :CaixaManutencaO para :Caixa."@pt-BR .
+
+:TEM_FORMA_PAGAMENTO a owl:ObjectProperty ;
+    rdfs:domain :FormaPagamentoS ;
+    rdfs:range :FormaPagamento ;
+    rdfs:comment "Relacionamento direcionado de :FormaPagamentoS para :FormaPagamento."@pt-BR .
+
+:TEM_TRANSPORTADORA a owl:ObjectProperty ;
+    rdfs:domain :TransportadoraS ;
+    rdfs:range :Transportadora ;
+    rdfs:comment "Relacionamento direcionado de :TransportadoraS para :Transportadora."@pt-BR .
+
+:TEM_CLIENTE a owl:ObjectProperty ;
+    rdfs:domain :ClienteS ;
+    rdfs:range :Cliente ;
+    rdfs:comment "Relacionamento direcionado de :ClienteS para :Cliente."@pt-BR .
+
+:TEM_ENDERECO_CLIENTE a owl:ObjectProperty ;
+    rdfs:domain :Cliente ;
+    rdfs:range :Endereco ;
+    rdfs:comment "Relacionamento direcionado de :Cliente para :Endereco."@pt-BR .
+
+:TEM_ESTADO_CONCLUIDA a owl:ObjectProperty ;
+    rdfs:domain :VendaS ;
+    rdfs:range :VendaConcluidA ;
+    rdfs:comment "Relacionamento direcionado de :VendaS para :VendaConcluidA."@pt-BR .
+
+:TEM_ESTADO_CANCELADA a owl:ObjectProperty ;
+    rdfs:domain :VendaS ;
+    rdfs:range :VendaCanceladA ;
+    rdfs:comment "Relacionamento direcionado de :VendaS para :VendaCanceladA."@pt-BR .
+
+:IS_VENDA_CONCLUIDA a owl:ObjectProperty ;
+    rdfs:domain :VendaConcluidA ;
+    rdfs:range :Venda ;
+    rdfs:comment "Relacionamento direcionado de :VendaConcluidA para :Venda."@pt-BR .
+
+:IS_VENDA_CANCELADA a owl:ObjectProperty ;
+    rdfs:domain :VendaCanceladA ;
+    rdfs:range :Venda ;
+    rdfs:comment "Relacionamento direcionado de :VendaCanceladA para :Venda."@pt-BR .
+
+:REALIZADA_POR a owl:ObjectProperty ;
+    rdfs:domain :Venda ;
+    rdfs:range :Funcionario ;
+    rdfs:comment "Vincula a Venda ao Operador de Caixa (Funcionario) que a registrou."@pt-BR .
+
+:NO_CAIXA a owl:ObjectProperty ;
+    rdfs:domain :Venda ;
+    rdfs:range :Caixa ;
+    rdfs:comment "Relacionamento direcionado de :Venda para :Caixa."@pt-BR .
+
+:PAGO_COM a owl:ObjectProperty ;
+    rdfs:domain :Venda ;
+    rdfs:range :FormaPagamento ;
+    rdfs:comment "Relacionamento direcionado de :Venda para :FormaPagamento."@pt-BR .
+
+:VENDA_PARA_CLIENTE a owl:ObjectProperty ;
+    rdfs:domain :Venda ;
+    rdfs:range :Cliente ;
+    rdfs:comment "Relacionamento direcionado de :Venda para :Cliente."@pt-BR .
+
+:CONTEM_ITEM a owl:ObjectProperty ;
+    rdfs:domain :Venda ;
+    rdfs:range :Produto ;
+    rdfs:comment "Registra quantidade, preco unitario, desconto e subtotal de cada Produto em uma Venda."@pt-BR .
+
+:HAS_NEW_PO_STATE a owl:ObjectProperty ;
+    rdfs:domain :PoS ;
+    rdfs:range :NewPoS ;
+    rdfs:comment "Relacionamento direcionado de :PoS para :NewPoS."@pt-BR .
+
+:HAS_PRIORITY_PO_STATE a owl:ObjectProperty ;
+    rdfs:domain :PoS ;
+    rdfs:range :PriorityPoS ;
+    rdfs:comment "Relacionamento direcionado de :PoS para :PriorityPoS."@pt-BR .
+
+:HAS_APPROVED_PO_STATE a owl:ObjectProperty ;
+    rdfs:domain :PoS ;
+    rdfs:range :ApprovedPoS ;
+    rdfs:comment "Relacionamento direcionado de :PoS para :ApprovedPoS."@pt-BR .
+
+:HAS_SUBMITTED_PO_STATE a owl:ObjectProperty ;
+    rdfs:domain :PoS ;
+    rdfs:range :SubmittedPoS ;
+    rdfs:comment "Relacionamento direcionado de :PoS para :SubmittedPoS."@pt-BR .
+
+:HAS_REJECTED_PO_STATE a owl:ObjectProperty ;
+    rdfs:domain :PoS ;
+    rdfs:range :RejectedPoS ;
+    rdfs:comment "Relacionamento direcionado de :PoS para :RejectedPoS."@pt-BR .
+
+:HAS_CANCELLED_PO_STATE a owl:ObjectProperty ;
+    rdfs:domain :PoS ;
+    rdfs:range :CancelledPoS ;
+    rdfs:comment "Relacionamento direcionado de :PoS para :CancelledPoS."@pt-BR .
+
+:HAS_CLOSED_PO_STATE a owl:ObjectProperty ;
+    rdfs:domain :PoS ;
+    rdfs:range :ClosedPoS ;
+    rdfs:comment "Relacionamento direcionado de :PoS para :ClosedPoS."@pt-BR .
+
+:IS_NEW_PO_STATE a owl:ObjectProperty ;
+    rdfs:domain :NewPoS ;
+    rdfs:range :PedidoCompra ;
+    rdfs:comment "Relacionamento direcionado de :NewPoS para :PedidoCompra."@pt-BR .
+
+:IS_PRIORITY_PO_STATE a owl:ObjectProperty ;
+    rdfs:domain :PriorityPoS ;
+    rdfs:range :PedidoCompra ;
+    rdfs:comment "Relacionamento direcionado de :PriorityPoS para :PedidoCompra."@pt-BR .
+
+:IS_APPROVED_PO_STATE a owl:ObjectProperty ;
+    rdfs:domain :ApprovedPoS ;
+    rdfs:range :PedidoCompra ;
+    rdfs:comment "Relacionamento direcionado de :ApprovedPoS para :PedidoCompra."@pt-BR .
+
+:IS_SUBMITTED_PO_STATE a owl:ObjectProperty ;
+    rdfs:domain :SubmittedPoS ;
+    rdfs:range :PedidoCompra ;
+    rdfs:comment "Relacionamento direcionado de :SubmittedPoS para :PedidoCompra."@pt-BR .
+
+:IS_REJECTED_PO_STATE a owl:ObjectProperty ;
+    rdfs:domain :RejectedPoS ;
+    rdfs:range :PedidoCompra ;
+    rdfs:comment "Relacionamento direcionado de :RejectedPoS para :PedidoCompra."@pt-BR .
+
+:IS_CANCELLED_PO_STATE a owl:ObjectProperty ;
+    rdfs:domain :CancelledPoS ;
+    rdfs:range :PedidoCompra ;
+    rdfs:comment "Relacionamento direcionado de :CancelledPoS para :PedidoCompra."@pt-BR .
+
+:IS_CLOSED_PO_STATE a owl:ObjectProperty ;
+    rdfs:domain :ClosedPoS ;
+    rdfs:range :PedidoCompra ;
+    rdfs:comment "Relacionamento direcionado de :ClosedPoS para :PedidoCompra."@pt-BR .
+
+:PO_CRIADO_POR a owl:ObjectProperty ;
+    rdfs:domain :PedidoCompra ;
+    rdfs:range :Funcionario ;
+    rdfs:comment "Audita qual Funcionario criou o PedidoCompra, com Origem e Justificativa."@pt-BR .
+
+:PO_PARA_FORNECEDOR a owl:ObjectProperty ;
+    rdfs:domain :PedidoCompra ;
+    rdfs:range :Fornecedor ;
+    rdfs:comment "Relacionamento direcionado de :PedidoCompra para :Fornecedor."@pt-BR .
+
+:PO_TRANSPORTADORA a owl:ObjectProperty ;
+    rdfs:domain :PedidoCompra ;
+    rdfs:range :Transportadora ;
+    rdfs:comment "Relacionamento direcionado de :PedidoCompra para :Transportadora."@pt-BR .
+
+:PO_APROVADO_POR a owl:ObjectProperty ;
+    rdfs:domain :PedidoCompra ;
+    rdfs:range :Funcionario ;
+    rdfs:comment "Relacionamento direcionado de :PedidoCompra para :Funcionario."@pt-BR .
+
+:PO_REJEITADO_POR a owl:ObjectProperty ;
+    rdfs:domain :PedidoCompra ;
+    rdfs:range :Funcionario ;
+    rdfs:comment "Relacionamento direcionado de :PedidoCompra para :Funcionario."@pt-BR .
+
+:PO_CANCELADO_POR a owl:ObjectProperty ;
+    rdfs:domain :PedidoCompra ;
+    rdfs:range :Funcionario ;
+    rdfs:comment "Relacionamento direcionado de :PedidoCompra para :Funcionario."@pt-BR .
+
+:HAS_L1_PO_APPROVAL a owl:ObjectProperty ;
+    rdfs:domain :PedidoCompra ;
+    rdfs:range :Funcionario ;
+    rdfs:comment "Registra aprovacao/visto L1 do PedidoCompra com DataHora, Comentario e Origem."@pt-BR .
+
+:HAS_L1_PO_REJECTION a owl:ObjectProperty ;
+    rdfs:domain :PedidoCompra ;
+    rdfs:range :Funcionario ;
+    rdfs:comment "Relacionamento direcionado de :PedidoCompra para :Funcionario."@pt-BR .
+
+:HAS_L2_PO_APPROVAL a owl:ObjectProperty ;
+    rdfs:domain :PedidoCompra ;
+    rdfs:range :Funcionario ;
+    rdfs:comment "Registra aprovacao/visto L2 do PedidoCompra com DataHora, Comentario e Origem."@pt-BR .
+
+:HAS_L2_PO_REJECTION a owl:ObjectProperty ;
+    rdfs:domain :PedidoCompra ;
+    rdfs:range :Funcionario ;
+    rdfs:comment "Relacionamento direcionado de :PedidoCompra para :Funcionario."@pt-BR .
+
+:HAS_L3_PO_APPROVAL a owl:ObjectProperty ;
+    rdfs:domain :PedidoCompra ;
+    rdfs:range :Funcionario ;
+    rdfs:comment "Registra aprovacao final L3 do PedidoCompra (inclusive PriorityPoS)."@pt-BR .
+
+:HAS_L3_PO_REJECTION a owl:ObjectProperty ;
+    rdfs:domain :PedidoCompra ;
+    rdfs:range :Funcionario ;
+    rdfs:comment "Relacionamento direcionado de :PedidoCompra para :Funcionario."@pt-BR .
+
+:HAS_PREVIOUS_PO a owl:ObjectProperty ;
+    rdfs:domain :PedidoCompra ;
+    rdfs:range :PedidoCompra ;
+    rdfs:comment "Encadeia um PedidoCompra resubmetido ao PO anterior rejeitado (rastreabilidade completa)."@pt-BR .
+
+:HAS_BUYER_PO_APPROVAL a owl:ObjectProperty ;
+    rdfs:domain :PedidoCompra ;
+    rdfs:range :Funcionario ;
+    rdfs:comment "Registra submissao oficial do PO aprovado ao fornecedor."@pt-BR .
+
+:HAS_WAREHOUSE_DELIVERY a owl:ObjectProperty ;
+    rdfs:domain :PedidoCompra ;
+    rdfs:range :Funcionario ;
+    rdfs:comment "Registra conferencia fisica da entrega no deposito e geracao de Lotes."@pt-BR .
+
+:HAS_FINANCE_PAYMENT a owl:ObjectProperty ;
+    rdfs:domain :PedidoCompra ;
+    rdfs:range :Funcionario ;
+    rdfs:comment "Registra pagamento financeiro e encerramento do PO em ClosedPoS."@pt-BR .
+
+:TEM_ITEM_PO a owl:ObjectProperty ;
+    rdfs:domain :PedidoCompra ;
+    rdfs:range :Produto ;
+    rdfs:comment "Relacionamento direcionado de :PedidoCompra para :Produto."@pt-BR .
+
+:REQUESTED_BY a owl:ObjectProperty ;
+    rdfs:domain :PolicyChange ;
+    rdfs:range :Funcionario ;
+    rdfs:comment "Audita o Funcionario que solicitou uma alteracao de politica L1/L2/L3 (:PolicyChange)."@pt-BR .
+
+:CHANGED_ROLE a owl:ObjectProperty ;
+    rdfs:domain :PolicyChange ;
+    rdfs:range :Cargo ;
+    rdfs:comment "Liga a alteracao (:PolicyChange) a cada Cargo cujas faixas foram atualizadas."@pt-BR .
+
+:REGISTROU_PONTO a owl:ObjectProperty ;
+    rdfs:domain :Funcionario ;
+    rdfs:range :RegistroPonto ;
+    rdfs:comment "Liga o Funcionario aos seus registros diarios de Ponto Eletronico (4 batidas)."@pt-BR .
+
+:PREMIOU_FUNCIONARIO a owl:ObjectProperty ;
+    rdfs:domain :Premiacao ;
+    rdfs:range :Funcionario ;
+    rdfs:comment "Liga uma Premiacao ao Funcionario premiado."@pt-BR .
+
+:PREMIADO_POR a owl:ObjectProperty ;
+    rdfs:domain :Premiacao ;
+    rdfs:range :Funcionario ;
+    rdfs:comment "Audita qual Gerente concedeu a Premiacao."@pt-BR .
+
+:TEM_ESTADO_PENDENTE a owl:ObjectProperty ;
+    rdfs:domain :CancelamentoS ;
+    rdfs:range :CancelamentoPendentE ;
+    rdfs:comment "Relacionamento direcionado de :CancelamentoS para :CancelamentoPendentE."@pt-BR .
+
+:TEM_ESTADO_APROVADO a owl:ObjectProperty ;
+    rdfs:domain :CancelamentoS ;
+    rdfs:range :CancelamentoAprovadO ;
+    rdfs:comment "Relacionamento direcionado de :CancelamentoS para :CancelamentoAprovadO."@pt-BR .
+
+:TEM_ESTADO_NEGADO a owl:ObjectProperty ;
+    rdfs:domain :CancelamentoS ;
+    rdfs:range :CancelamentoNegadO ;
+    rdfs:comment "Relacionamento direcionado de :CancelamentoS para :CancelamentoNegadO."@pt-BR .
+
+:IS_CANCELAMENTO_PENDENTE a owl:ObjectProperty ;
+    rdfs:domain :CancelamentoPendentE ;
+    rdfs:range :SolicitacaoCancelamento ;
+    rdfs:comment "Relacionamento direcionado de :CancelamentoPendentE para :SolicitacaoCancelamento."@pt-BR .
+
+:IS_CANCELAMENTO_APROVADO a owl:ObjectProperty ;
+    rdfs:domain :CancelamentoAprovadO ;
+    rdfs:range :SolicitacaoCancelamento ;
+    rdfs:comment "Relacionamento direcionado de :CancelamentoAprovadO para :SolicitacaoCancelamento."@pt-BR .
+
+:IS_CANCELAMENTO_NEGADO a owl:ObjectProperty ;
+    rdfs:domain :CancelamentoNegadO ;
+    rdfs:range :SolicitacaoCancelamento ;
+    rdfs:comment "Relacionamento direcionado de :CancelamentoNegadO para :SolicitacaoCancelamento."@pt-BR .
+
+:CANCELAMENTO_NA_VENDA a owl:ObjectProperty ;
+    rdfs:domain :SolicitacaoCancelamento ;
+    rdfs:range :Venda ;
+    rdfs:comment "Relacionamento direcionado de :SolicitacaoCancelamento para :Venda."@pt-BR .
+
+:CANCELAMENTO_NO_CAIXA a owl:ObjectProperty ;
+    rdfs:domain :SolicitacaoCancelamento ;
+    rdfs:range :Caixa ;
+    rdfs:comment "Relacionamento direcionado de :SolicitacaoCancelamento para :Caixa."@pt-BR .
+
+:CANCELAMENTO_DO_PRODUTO a owl:ObjectProperty ;
+    rdfs:domain :SolicitacaoCancelamento ;
+    rdfs:range :Produto ;
+    rdfs:comment "Relacionamento direcionado de :SolicitacaoCancelamento para :Produto."@pt-BR .
+
+:SOLICITADO_POR a owl:ObjectProperty ;
+    rdfs:domain :SolicitacaoCancelamento ;
+    rdfs:range :Funcionario ;
+    rdfs:comment "Relacionamento direcionado de :SolicitacaoCancelamento para :Funcionario."@pt-BR .
+
+:DECIDIDO_POR a owl:ObjectProperty ;
+    rdfs:domain :SolicitacaoCancelamento ;
+    rdfs:range :Funcionario ;
+    rdfs:comment "Audita o Supervisor/Gerente que aprovou ou negou uma SolicitacaoCancelamento no PDV."@pt-BR .
+
+:TEM_RESUMO_MENSAL_PDV a owl:ObjectProperty ;
+    rdfs:domain :Empresa ;
+    rdfs:range :ResumoMensalPDV ;
+    rdfs:comment "Liga a Empresa aos resumos mensais consolidados preservados apos o expurgo de 12 meses."@pt-BR .
+
+:REGISTROU_EXPURGO_RETENCAO a owl:ObjectProperty ;
+    rdfs:domain :Empresa ;
+    rdfs:range :ExpurgoRetencao ;
+    rdfs:comment "Liga a Empresa ao log imutavel de cada execucao da politica de retencao 12M."@pt-BR .
+
+:EXPURGO_EXECUTADO_POR a owl:ObjectProperty ;
+    rdfs:domain :ExpurgoRetencao ;
+    rdfs:range :Funcionario ;
+    rdfs:comment "Audita o Gerente que disparou manualmente um expurgo de retencao."@pt-BR .

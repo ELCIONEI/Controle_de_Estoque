@@ -1810,6 +1810,122 @@ class ConexaoNeo4j:
         ) or []
         return {r["nivel"]: {"base": float(r["base"] or 0.0), "limite": float(r["limite"] or 0.0)} for r in rows}
 
+    def simular_what_if_faixas_aprovacao(self, l1_prop: float, l2_prop: float, l3_prop: float, dias_historico: int = 90):
+        """
+        Simulador What-If 100% Read-Only (padrao NorthWind PLUS / Marcos Pinedo):
+        Ensaia em copia na memoria qual seria o impacto das faixas propostas (L1/L2/L3)
+        sobre a fila aberta (NewPoS / PriorityPoS) e historico recente sem gravar nada no grafo.
+        """
+        try:
+            p1, p2, p3 = float(l1_prop), float(l2_prop), float(l3_prop)
+        except (TypeError, ValueError):
+            return {"erro": "Informe valores numéricos válidos para L1, L2 e L3."}
+
+        if not (0 < p1 < p2 < p3):
+            return {"erro": "As faixas propostas devem ser estritamente contíguas: 0 < L1 < L2 < L3."}
+
+        atuais = self.obter_faixas_aprovacao()
+        a1 = float(atuais.get("L1", {}).get("limite", 5000.0))
+        a2 = float(atuais.get("L2", {}).get("limite", 12500.0))
+        a3 = float(atuais.get("L3", {}).get("limite", 500000.0))
+
+        from template_loader import obter_template
+        tpl = obter_template("POs Elegiveis para What-If de Faixas L1/L2/L3")
+        cypher = tpl["cypher"] if tpl else """
+        MATCH (st)-[r:IS_NEW_PO_STATE|IS_PRIORITY_PO_STATE|IS_APPROVED_PO_STATE|IS_SUBMITTED_PO_STATE|IS_CLOSED_PO_STATE]->(po:PedidoCompra)
+        WHERE st:NewPoS OR st:PriorityPoS OR po.DataCriacao >= datetime() - duration({days: $dias_historico})
+        OPTIONAL MATCH (po)-[:PO_PARA_FORNECEDOR]->(forn:Fornecedor)
+        RETURN po.PONumber AS po_number,
+               head(labels(st)) AS estado_grafo,
+               po.ValorTotal AS valor_total,
+               toString(po.DataCriacao) AS data_criacao,
+               coalesce(forn.NomeFantasia, '--') AS fornecedor,
+               (st:NewPoS OR st:PriorityPoS) AS em_fila_aprovacao
+        ORDER BY em_fila_aprovacao DESC, po.DataCriacao DESC
+        """
+
+        def _tx_read(tx):
+            return [dict(r) for r in tx.run(cypher, dias_historico=max(1, int(dias_historico or 90)))]
+
+        with self.driver.session(database=self.database) as sess:
+            snapshot = sess.execute_read(_tx_read)
+
+        def _classificar(valor: float, estado: str, t1: float, t2: float, t3: float) -> str:
+            if estado == "PriorityPoS":
+                return "ACIMA_L3" if valor > t3 else "L3"
+            if valor <= t1:
+                return "L1"
+            if valor <= t2:
+                return "L2"
+            if valor <= t3:
+                return "L3"
+            return "ACIMA_L3"
+
+        dist_atual = {"L1": 0, "L2": 0, "L3": 0, "ACIMA_L3": 0}
+        dist_prop = {"L1": 0, "L2": 0, "L3": 0, "ACIMA_L3": 0}
+        dist_fila_atual = {"L1": 0, "L2": 0, "L3": 0, "ACIMA_L3": 0}
+        dist_fila_prop = {"L1": 0, "L2": 0, "L3": 0, "ACIMA_L3": 0}
+        impactados = []
+        total_fila = 0
+
+        for po in snapshot:
+            val = float(po.get("valor_total") or 0.0)
+            est = po.get("estado_grafo") or "NewPoS"
+            em_fila = bool(po.get("em_fila_aprovacao"))
+            alc_at = _classificar(val, est, a1, a2, a3)
+            alc_pr = _classificar(val, est, p1, p2, p3)
+            dist_atual[alc_at] += 1
+            dist_prop[alc_pr] += 1
+            if em_fila:
+                total_fila += 1
+                dist_fila_atual[alc_at] += 1
+                dist_fila_prop[alc_pr] += 1
+            if alc_at != alc_pr:
+                impactados.append({
+                    "po_number": po["po_number"],
+                    "fornecedor": po.get("fornecedor") or "--",
+                    "estado_grafo": est,
+                    "em_fila_aprovacao": em_fila,
+                    "valor_total": round(val, 2),
+                    "alcada_atual": alc_at,
+                    "alcada_proposta": alc_pr,
+                    "data_criacao": _formatar_datahora(po.get("data_criacao")),
+                })
+
+        avisos = []
+        if total_fila < 5:
+            avisos.append(
+                f"Amostra pequena na fila aberta ({total_fila} PO(s) em NewPoS/PriorityPoS): avalie também o impacto sobre o histórico de {dias_historico} dias ({len(snapshot)} POs)."
+            )
+        if dist_prop["ACIMA_L3"] > 0:
+            avisos.append(
+                f"Atenção: {dist_prop['ACIMA_L3']} PO(s) ficariam ACIMA do novo teto L3 (R$ {p3:,.2f}) e não poderiam ser aprovados sem elevar L3."
+            )
+        if not impactados:
+            avisos.append("Nenhum PO da amostra mudaria de faixa com os valores propostos.")
+
+        return {
+            "somente_leitura": True,
+            "template_utilizado": tpl["titulo"] if tpl else "fallback",
+            "faixas_atuais": {"L1": a1, "L2": a2, "L3": a3},
+            "faixas_propostas": {"L1": p1, "L2": p2, "L3": p3},
+            "dias_historico": int(dias_historico or 90),
+            "total_pos_analisados": len(snapshot),
+            "total_pos_em_fila": total_fila,
+            "total_pos_impactados": len(impactados),
+            "distribuicao_atual": dist_atual,
+            "distribuicao_proposta": dist_prop,
+            "distribuicao_fila_atual": dist_fila_atual,
+            "distribuicao_fila_proposta": dist_fila_prop,
+            "pos_impactados": impactados,
+            "premissas": [
+                f"Simulação executada em cópia isolada na memória via execute_read (0 escritas no grafo vivo).",
+                f"Base analisada: {total_fila} PO(s) em fila aberta (NewPoS/PriorityPoS) + histórico dos últimos {dias_historico} dias ({len(snapshot)} POs no total).",
+                "POs em PriorityPoS sempre exigem aprovação direta em L3 independentemente de L1/L2.",
+            ],
+            "avisos": avisos,
+        }
+
     def recomendar_reposicao_por_fornecedor(self):
         """
         Agrupa todos os produtos abaixo do minimo (estoque + em_pedido <= estoque_minimo)
@@ -3761,6 +3877,7 @@ class ConexaoNeo4j:
         rows = self.executar_query(
             """
             MATCH (:Funcionario {Matricula: $mat})-[:TEM_PESSOA]->(:Pessoa)-[:TEM_DEPENDENTE]->(d:Dependente)
+            MATCH (:DependenteAtivO)-[:IS_DEPENDENTE_ATIVO]->(d)
             RETURN d.DependenteID AS id,
                    d.NomeCompleto AS nome,
                    d.Parentesco AS parentesco,
@@ -3787,6 +3904,7 @@ class ConexaoNeo4j:
         res = self.executar_query(
             """
             MATCH (:Funcionario {Matricula: $mat})-[:TEM_PESSOA]->(p:Pessoa)
+            MATCH (depa:DependenteAtivO {Status: 'Ativo'})
             CREATE (d:Dependente {
                 DependenteID: $did,
                 NomeCompleto: $nome,
@@ -3795,6 +3913,7 @@ class ConexaoNeo4j:
                 Genero: CASE WHEN $gen <> '' THEN $gen ELSE null END
             })
             CREATE (p)-[:TEM_DEPENDENTE]->(d)
+            CREATE (depa)-[:IS_DEPENDENTE_ATIVO {Desde: datetime()}]->(d)
             RETURN d.DependenteID AS id, d.NomeCompleto AS nome, d.Parentesco AS parentesco,
                    toString(d.DataNascimento) AS data_nascimento,
                    CASE WHEN d.DataNascimento IS NOT NULL THEN duration.between(d.DataNascimento, date()).years ELSE null END AS idade,
@@ -3809,11 +3928,14 @@ class ConexaoNeo4j:
         return row
 
     def remover_dependente(self, dependente_id):
+        """Never Delete Nodes: move Dependente de DependenteAtivO para DependenteRemovidO."""
         res = self.executar_query(
             """
-            MATCH (d:Dependente {DependenteID: $did})
-            DETACH DELETE d
-            RETURN $did AS id
+            MATCH (depa:DependenteAtivO)-[r_at:IS_DEPENDENTE_ATIVO]->(d:Dependente {DependenteID: $did})
+            MATCH (depr:DependenteRemovidO {Status: 'Removido'})
+            DELETE r_at
+            CREATE (depr)-[:IS_DEPENDENTE_REMOVIDO {DataHora: datetime()}]->(d)
+            RETURN d.DependenteID AS id, 'DependenteRemovidO' AS estado_grafo
             """,
             {"did": (dependente_id or "").strip()},
         )

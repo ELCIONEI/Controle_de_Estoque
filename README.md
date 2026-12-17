@@ -70,7 +70,7 @@ flowchart LR
 * **Cascata Real `L1 → L2 → L3` (*passthrough*) + `PriorityPoS`:** Pedidos acima da faixa exigem vistos sequenciais (`HAS_L1_PO_APPROVAL` → `HAS_L2_PO_APPROVAL` → `HAS_L3_PO_APPROVAL`); pedidos prioritários exigem aprovação direta em `L3`.
 * **Resubmissão Auditável (`HAS_PREVIOUS_PO`):** POs rejeitados podem ser ajustados e reenviados sem perder o histórico.
 * **Fluxo Pós-Aprovação:** `Gerente de Compras` submete o PO aprovado ao fornecedor (`HAS_BUYER_PO_APPROVAL`) → `Conferente de Recebimento` confere a entrega informando **Lote, Fabricação, Validade e Preço de Venda reais** (`HAS_WAREHOUSE_DELIVERY` + `GEROU_LOTE`) → `Financeiro` paga e encerra (`HAS_FINANCE_PAYMENT` → `ClosedPoS`).
-* **Política de Faixas (`:PolicyChange`):** Alteração governada e contígua (`0 < L1 < L2 < L3`) restrita a **Gerente Geral**, **Gerente de Compras** e **Administrador**.
+* **Política de Faixas (`:PolicyChange`) & Simulador What-If (`Read-Only`):** Alteração governada e contígua (`0 < L1 < L2 < L3`) restrita a **Gerente Geral**, **Gerente de Compras** e **Administrador**, com ensaio **What-If em cópia somente leitura** antes da confirmação.
 
 ### 🏆 Busca Avançada, Mérito & Assistente IA do Grafo (`web/merito.html` · `agente_grafo.py`)
 * **Assistente IA do Grafo (Text-to-Cypher Read-Only):** Perguntas em português livre respondidas **exclusivamente com dados reais do grafo `mercadoplus`** usando **Google Gemini** com schema `GRAPH TYPE` dinâmico, **memória conversacional multi-turno** (até clicar em `➕ Nova Conversa`) e inspeção da query Cypher executada.
@@ -173,9 +173,15 @@ Copie os 16 arquivos `.csv` de `Import/` para a pasta `import/` da sua instânci
 python schema/carregar_mercado_plus.py --database mercadoplus
 ```
 
-### 4. Executar os testes automatizados (`pytest`) e teste de carga
+### 4. Executar os testes automatizados (`pytest`), *Structural Scans*, Readiness Check e teste de carga
 ```powershell
-# Suíte funcional e de governança:
+# Readiness Check (saude das invariantes e pipeline por estado):
+python tests/readiness_check.py
+
+# Structural Scans 100% offline (sincronia GRAPH TYPE + RDF/OWL + semantics.json + templates):
+pytest tests/test_estrutura_modelo.py -v
+
+# Suíte funcional e de governança completa:
 pytest tests/ -v
 
 # Teste de carga concorrente (inspirado no harness do NorthWind PLUS):

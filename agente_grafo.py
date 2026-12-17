@@ -35,6 +35,8 @@ from typing import Any
 
 ROOT = pathlib.Path(__file__).resolve().parent
 GRAPH_TYPE_PATH = ROOT / "schema" / "MercadoPLUS_GraphType_v1.cypher"
+SEMANTICS_PATH = ROOT / "kb" / "semantics.json"
+ONTOLOGY_VERSION = "v1.5"
 
 FORBIDDEN_CYPHER_RE = re.compile(
     r"\b(CREATE|MERGE|SET|DELETE|DETACH|REMOVE|DROP|ALTER|LOAD\s+CSV|GRANT|REVOKE|DENY|"
@@ -114,16 +116,29 @@ class AgenteGrafoMarktPlus:
         except Exception:
             return ""
 
+    def _carregar_semantica_resumo(self) -> str:
+        try:
+            if not SEMANTICS_PATH.is_file():
+                return ""
+            sem = json.loads(SEMANTICS_PATH.read_text(encoding="utf-8"))
+            wfs = sem.get("workflows", [])
+            linhas = [f"SEMANTICA DE NEGOCIO (ONTOLOGY_VERSION {sem.get('ontology_version', ONTOLOGY_VERSION)}):"]
+            for wf in wfs:
+                linhas.append(f"- Workflow {wf['nome']}: {wf['resumo']} | Relacoes: {', '.join(wf.get('relacionamentos', []))}")
+            return "\n".join(linhas) + "\n\n"
+        except Exception:
+            return ""
+
     def obter_status_motor(self) -> dict:
         if os.getenv("GEMINI_API_KEY", "").strip():
-            return {"modo": "llm", "provedor": "Google Gemini", "modelo": os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"), "read_only": True}
+            return {"modo": "llm", "provedor": "Google Gemini", "modelo": os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"), "read_only": True, "ontology_version": ONTOLOGY_VERSION}
         if os.getenv("OPENAI_API_KEY", "").strip():
-            return {"modo": "llm", "provedor": "OpenAI", "modelo": os.getenv("OPENAI_MODEL", "gpt-4o-mini"), "read_only": True}
+            return {"modo": "llm", "provedor": "OpenAI", "modelo": os.getenv("OPENAI_MODEL", "gpt-4o-mini"), "read_only": True, "ontology_version": ONTOLOGY_VERSION}
         if os.getenv("ANTHROPIC_API_KEY", "").strip():
-            return {"modo": "llm", "provedor": "Anthropic Claude", "modelo": os.getenv("ANTHROPIC_MODEL", "claude-3-5-sonnet-latest"), "read_only": True}
+            return {"modo": "llm", "provedor": "Anthropic Claude", "modelo": os.getenv("ANTHROPIC_MODEL", "claude-3-5-sonnet-latest"), "read_only": True, "ontology_version": ONTOLOGY_VERSION}
         if os.getenv("OLLAMA_MODEL", "").strip():
-            return {"modo": "llm", "provedor": "Ollama (Local)", "modelo": os.getenv("OLLAMA_MODEL"), "read_only": True}
-        return {"modo": "local", "provedor": "Motor Semântico Local (Offline)", "modelo": "Markt-Plus Graph-Native PT-BR", "read_only": True}
+            return {"modo": "llm", "provedor": "Ollama (Local)", "modelo": os.getenv("OLLAMA_MODEL"), "read_only": True, "ontology_version": ONTOLOGY_VERSION}
+        return {"modo": "local", "provedor": "Motor Semântico Local (Offline)", "modelo": "Markt-Plus Graph-Native PT-BR", "read_only": True, "ontology_version": ONTOLOGY_VERSION}
 
     def executar_cypher_leitura(self, cypher: str, params: dict | None = None) -> list[dict]:
         ok, motivo = validar_cypher_somente_leitura(cypher)
@@ -282,13 +297,14 @@ class AgenteGrafoMarktPlus:
             "4. Nao use '$' em nomes de alias no RETURN (use o sufixo _BRL APENAS para valores monetarios em reais, nunca para contagens/quantidades).\n"
             "5. Ao consultar pessoas/funcionarios (inclusive sobre genero/cargo), retorne p.NomeCompleto e c.NomeCargo para listar os registros reais com transparencia.\n"
             "6. Use SOMENTE labels, relacionamentos e propriedades declarados no GRAPH TYPE abaixo.\n"
-            "7. Como o GRAPH TYPE garante tipos de relacionamento unicos entre labels, use relacionamentos NAO direcionados -[:TIPO]- (ex: (c:Cargo)-[:CARGO_ATIVO]-(f:Funcionario), (l:Lote)-[:LOTE_CADASTRADO_POR]-(f:Funcionario)) EXCETO nos autorrelacionamentos (:Funcionario)-[:REPORTA_PARA]->(:Funcionario) e (:PedidoCompra)-[:HAS_PREVIOUS_PO]->(:PedidoCompra).\n"
-            "8. SEMPRE conecte todos os nos em um unico caminho/grafo conexo (NUNCA faca produto cartesiano — ex: sempre ligue (s:Setor)-[:CONTEM_PRODUTO]-(p:Produto)-[:TEM_LOTE]-(l:Lote)-[:LOTE_CADASTRADO_POR]-(f:Funcionario)).\n"
-            "9. Coloque filtros WHERE logo apos MATCH (nunca apos OPTIONAL MATCH).\n"
+            "7. USE SEMPRE PADROES DIRECIONADOS (com -> ou <-) respeitando EXATAMENTE a direcao declarada no GRAPH TYPE (ex: (c:Cargo)-[:CARGO_ATIVO]->(f:Funcionario), (f:Funcionario)-[:TEM_PESSOA]->(p:Pessoa), (v:Venda)-[:REALIZADA_POR]->(f:Funcionario), (l:Lote)-[:LOTE_CADASTRADO_POR]->(f:Funcionario)). NUNCA use padroes nao-direcionados para evitar contagem dupla em pares bidirecionais.\n"
+            "8. SEMPRE conecte todos os nos em um unico caminho/grafo conexo (NUNCA faca produto cartesiano — ex: (s:Setor)-[:CONTEM_PRODUTO]->(p:Produto)-[:TEM_LOTE]->(l:Lote)-[:LOTE_CADASTRADO_POR]->(f:Funcionario)).\n"
+            "9. Coloque filtros WHERE logo apos MATCH (nunca apos OPTIONAL MATCH) e ancore todo OPTIONAL MATCH em um no ja vinculado.\n"
             "10. Quando a pergunta mencionar um cargo especifico (ex: 'operador de caixa', 'supervisor', 'gerente', 'estoquista'), SEMPRE filtre c.NomeCargo no WHERE (ex: toLower(c.NomeCargo) CONTAINS 'operador de caixa').\n"
-            "11. CONTINUIDADE DE CONVERSA: Quando houver HISTORICO DA CONVERSA ATUAL, resolva pronomes e continuacoes ('ele', 'ela', 'dele', 'dela', 'esse produto', 'esse lote', 'e o segundo?') usando as entidades dos turnos anteriores. Se o gerente perguntar um atributo nao modelado literalmente (ex: 'naturalidade' ou 'genero') sobre uma entidade valida da conversa, NAO retorne FORA_DO_GRAFO — consulte os dados relacionados existentes dessa entidade (ex: (:Pessoa)-[:TEM_ENDERECO_PESSOA]-(:Endereco) para naturalidade/localizacao) para responder com transparencia.\n"
-            "12. Retorne APENAS o bloco ```cypher ... ``` sem explicacoes.\n\n"
-            f"GRAPH TYPE DO BANCO:\n{self._carregar_ontologia() or self._ontologia}"
+            "11. CONTINUIDADE DE CONVERSA: Quando houver HISTORICO DA CONVERSA ATUAL, resolva pronomes e continuacoes ('ele', 'ela', 'dele', 'dela', 'esse produto', 'esse lote', 'e o segundo?') usando as entidades dos turnos anteriores. Se o gerente perguntar um atributo nao modelado literalmente sobre uma entidade valida da conversa, NAO retorne FORA_DO_GRAFO — consulte os dados relacionados existentes dessa entidade (ex: (p:Pessoa)-[:TEM_ENDERECO_PESSOA]->(e:Endereco)) para responder com transparencia.\n"
+            "12. Para dependentes ativos, sempre considere (:DependenteAtivO)-[:IS_DEPENDENTE_ATIVO]->(d:Dependente). Retorne APENAS o bloco ```cypher ... ``` sem explicacoes.\n\n"
+            f"{self._carregar_semantica_resumo()}"
+            f"GRAPH TYPE DO BANCO (ONTOLOGY_VERSION {ONTOLOGY_VERSION}):\n{self._carregar_ontologia() or self._ontologia}"
         )
         prompt_cypher = f"{ctx_hist}Pergunta atual do gerente: {pergunta}"
         raw, prov = self._chamar_llm(sys_cypher, prompt_cypher)
@@ -316,14 +332,19 @@ class AgenteGrafoMarktPlus:
             cypher = self._extrair_bloco_cypher(fix_raw)
             rows = self.executar_cypher_leitura(cypher)
 
-        # Resgate ultra-rapido: se retornou 0 linhas por seta invertida em relacionamento unico do GRAPH TYPE
-        if not rows and ("->" in cypher or "<-" in cypher) and "REPORTA_PARA" not in cypher and "HAS_PREVIOUS_PO" not in cypher:
-            cypher_undir = cypher.replace("<-", "-").replace("->", "-")
+        # Resgate direcionado: se retornou 0 linhas, pede 1 verificacao de direcao de setas no GRAPH TYPE (mantendo 100% direcionado)
+        if not rows and ("->" in cypher or "<-" in cypher):
             try:
-                rows_undir = self.executar_cypher_leitura(cypher_undir)
-                if rows_undir:
-                    cypher = cypher_undir
-                    rows = rows_undir
+                rev_raw, _ = self._chamar_llm(
+                    sys_cypher,
+                    f"{ctx_hist}A consulta abaixo retornou 0 registros no Neo4j. Verifique se alguma seta (-> / <-) foi invertida em relacao ao GRAPH TYPE ou se algum filtro esta restritivo demais. Se estiver correta e realmente nao houver dados, retorne a mesma query direcionada.\nPergunta: {pergunta}\nQuery: {cypher}",
+                )
+                cypher_rev = self._extrair_bloco_cypher(rev_raw)
+                if cypher_rev and cypher_rev.strip() != cypher.strip() and cypher_rev.strip().upper() != "FORA_DO_GRAFO":
+                    rows_rev = self.executar_cypher_leitura(cypher_rev)
+                    if rows_rev:
+                        cypher = cypher_rev
+                        rows = rows_rev
             except Exception:
                 pass
 

@@ -1,0 +1,1288 @@
+{
+  "ontology_version": "v1.5",
+  "system": "Markt-Plus ERP & PDV (Neo4j Graph-Native)",
+  "reference": "NorthWind PLUS — Marcos Pinedo (https://github.com/Flyer-Boy/NewApproach)",
+  "principles": [
+    "The graph is the system of record (zero ETL, zero relational tables).",
+    "Proper Noun Nodes: entidades guardam identidade; estado e contexto vivem em relacionamentos.",
+    "State lives in relationships: colecoes explicitas terminando em letra maiuscula.",
+    "Never delete nodes (excecao de negocio documentada: retencao 12 meses de PDV com arquivo morto JSON + ResumoMensalPDV + ExpurgoRetencao).",
+    "Read-only nodes com lista curta de isotopos mutaveis sob apoc.lock.nodes.",
+    "Every decision leaves a record (DataHora, Origem, Justificativa/Comentario na aresta).",
+    "Directed patterns only in Cypher; AI agent is strictly Read-Only."
+  ],
+  "isotopes_and_exceptions": {
+    "isotopes": [
+      "NivelEstoque.Quantidade",
+      "NivelPedido.QuantidadeEmPedido",
+      "NivelReposicao.EstoqueMinimo"
+    ],
+    "mutable_operational_exceptions": [
+      "Lote.QuantidadeLote (sob apoc.lock.nodes na baixa FEFO)",
+      "Lote.DataEsgotamento (definida quando QuantidadeLote zera)",
+      "RegistroPonto (4 batidas cronologicas acumuladas no mesmo dia)"
+    ],
+    "retention_exception": "Expurgo automatico de 12 meses em :Venda e :SolicitacaoCancelamento com backup JSON fiscal, consolidacao em :ResumoMensalPDV e auditoria em :ExpurgoRetencao."
+  },
+  "active_po_states_on_order": [
+    "NewPoS",
+    "PriorityPoS",
+    "ApprovedPoS",
+    "SubmittedPoS"
+  ],
+  "workflows": [
+    {
+      "nome": "Ciclo de Venda no PDV & FEFO",
+      "resumo": "Operador de Caixa registra Venda (VendaConcluidA), baixa estoque via FEFO dos Lotes e aplica desconto Clube Markt-Plus.",
+      "colecao_raiz": "VendaS",
+      "estados": [
+        "VendaConcluidA",
+        "VendaCanceladA"
+      ],
+      "relacionamentos": [
+        "IS_VENDA_CONCLUIDA",
+        "IS_VENDA_CANCELADA",
+        "REALIZADA_POR",
+        "NO_CAIXA",
+        "PAGO_COM",
+        "VENDA_PARA_CLIENTE",
+        "CONTEM_ITEM",
+        "BAIXOU_DO_LOTE"
+      ],
+      "palavras_chave": [
+        "venda",
+        "cupom",
+        "faturamento",
+        "pdv",
+        "caixa",
+        "operador",
+        "clube",
+        "desconto",
+        "ticket"
+      ]
+    },
+    {
+      "nome": "Cancelamento Remoto de Item no PDV",
+      "resumo": "Operador solicita cancelamento (CancelamentoPendentE) e Supervisor/Gerente aprova ou nega registrando DECIDIDO_POR.",
+      "colecao_raiz": "CancelamentoS",
+      "estados": [
+        "CancelamentoPendentE",
+        "CancelamentoAprovadO",
+        "CancelamentoNegadO"
+      ],
+      "relacionamentos": [
+        "IS_CANCELAMENTO_PENDENTE",
+        "IS_CANCELAMENTO_APROVADO",
+        "IS_CANCELAMENTO_NEGADO",
+        "SOLICITADO_POR",
+        "DECIDIDO_POR",
+        "CANCELAMENTO_DO_PRODUTO"
+      ],
+      "palavras_chave": [
+        "cancelamento",
+        "estorno",
+        "liberacao",
+        "supervisor",
+        "negado",
+        "aprovado",
+        "pendente"
+      ]
+    },
+    {
+      "nome": "Gestao de Estoque & Lotes Inteligentes",
+      "resumo": "Produtos transitam entre Disponivel/EstoqueBaixo/Esgotado/Descontinuado; Lotes transitam entre Ativo/EmPromocao/Esgotado/Vencido.",
+      "colecao_raiz": "ProdutoS / LoteS",
+      "estados": [
+        "ProdutoDisponiveL",
+        "ProdutoEstoqueBaixO",
+        "ProdutoEsgotadO",
+        "ProdutoDescontinuadO",
+        "LoteAtivO",
+        "LoteEmPromocaO",
+        "LoteEsgotadO",
+        "LoteVencidO"
+      ],
+      "relacionamentos": [
+        "TEM_NIVEL_ESTOQUE",
+        "TEM_NIVEL_PEDIDO",
+        "TEM_NIVEL_REPOSICAO",
+        "TEM_LOTE",
+        "LOTE_CADASTRADO_POR",
+        "TEVE_PROMOCAO"
+      ],
+      "palavras_chave": [
+        "estoque",
+        "produto",
+        "lote",
+        "validade",
+        "vencimento",
+        "promocao",
+        "esgotado",
+        "fefo",
+        "margem"
+      ]
+    },
+    {
+      "nome": "Compras Governadas (Cascata L1 -> L2 -> L3 + PriorityPoS)",
+      "resumo": "PO criado em NewPoS/PriorityPoS passa por vistos contiguos L1/L2/L3, submissao ao fornecedor, recebimento fisico (GEROU_LOTE) e pagamento (ClosedPoS).",
+      "colecao_raiz": "PoS",
+      "estados": [
+        "NewPoS",
+        "PriorityPoS",
+        "ApprovedPoS",
+        "SubmittedPoS",
+        "RejectedPoS",
+        "CancelledPoS",
+        "ClosedPoS"
+      ],
+      "relacionamentos": [
+        "IS_NEW_PO_STATE",
+        "IS_PRIORITY_PO_STATE",
+        "IS_APPROVED_PO_STATE",
+        "IS_SUBMITTED_PO_STATE",
+        "IS_REJECTED_PO_STATE",
+        "IS_CANCELLED_PO_STATE",
+        "IS_CLOSED_PO_STATE",
+        "PO_CRIADO_POR",
+        "HAS_L1_PO_APPROVAL",
+        "HAS_L2_PO_APPROVAL",
+        "HAS_L3_PO_APPROVAL",
+        "HAS_PREVIOUS_PO",
+        "HAS_BUYER_PO_APPROVAL",
+        "HAS_WAREHOUSE_DELIVERY",
+        "HAS_FINANCE_PAYMENT",
+        "GEROU_LOTE"
+      ],
+      "palavras_chave": [
+        "compra",
+        "po",
+        "pedido",
+        "aprovacao",
+        "prioritario",
+        "rejeitado",
+        "fornecedor",
+        "recebimento",
+        "financeiro",
+        "faixa",
+        "alcada"
+      ]
+    },
+    {
+      "nome": "RH, Ponto Eletronico (4 Batidas), Dependentes & Merito",
+      "resumo": "Funcionarios ativos/desligados, Dependentes ativos/removidos (Never Delete), Ponto 4 batidas com banco de horas e Premiacoes.",
+      "colecao_raiz": "DiretorioFuncionarioS / DependenteS",
+      "estados": [
+        "FuncionarioAtivO",
+        "FuncionarioDesligadO",
+        "DependenteAtivO",
+        "DependenteRemovidO"
+      ],
+      "relacionamentos": [
+        "IS_FUNCIONARIO_ATIVO",
+        "IS_FUNCIONARIO_DESLIGADO",
+        "CARGO_ATIVO",
+        "CARGO_ANTERIOR",
+        "REPORTA_PARA",
+        "TEM_PESSOA",
+        "TEM_DEPENDENTE",
+        "IS_DEPENDENTE_ATIVO",
+        "IS_DEPENDENTE_REMOVIDO",
+        "REGISTROU_PONTO",
+        "PREMIOU_FUNCIONARIO",
+        "PREMIADO_POR"
+      ],
+      "palavras_chave": [
+        "funcionario",
+        "rh",
+        "cargo",
+        "ponto",
+        "falta",
+        "atraso",
+        "pontualidade",
+        "banco de horas",
+        "dependente",
+        "filho",
+        "premiacao",
+        "merito",
+        "casado",
+        "solteiro"
+      ]
+    },
+    {
+      "nome": "Politica de Retencao 12 Meses dos PDVs",
+      "resumo": "Vendas e cancelamentos com mais de 12 meses sao salvos em JSON fiscal, consolidados em ResumoMensalPDV e removidos do grafo operacional com log em ExpurgoRetencao.",
+      "colecao_raiz": "Empresa",
+      "estados": [
+        "ResumoMensalPDV",
+        "ExpurgoRetencao"
+      ],
+      "relacionamentos": [
+        "TEM_RESUMO_MENSAL_PDV",
+        "REGISTROU_EXPURGO_RETENCAO",
+        "EXPURGO_EXECUTADO_POR"
+      ],
+      "palavras_chave": [
+        "retencao",
+        "expurgo",
+        "12 meses",
+        "arquivo morto",
+        "resumo mensal",
+        "auditoria"
+      ]
+    }
+  ],
+  "nodes": {
+    "Empresa": {
+      "kind": "Entity",
+      "key": "EmpresaID",
+      "meaning": "Entidade raiz que representa a matriz do supermercado Markt-Plus."
+    },
+    "Estoque": {
+      "kind": "Entity",
+      "key": "EstoqueID",
+      "meaning": "Unidade central de controle de estoque conectada aos setores, produtos e lotes."
+    },
+    "Setor": {
+      "kind": "Entity",
+      "key": "SetorID",
+      "meaning": "Departamento/categoria comercial do supermercado (ex.: Mercearia, Bebidas, Frios)."
+    },
+    "Fabricante": {
+      "kind": "Entity",
+      "key": "FabricanteID",
+      "meaning": "Marca ou industria fabricante dos produtos comercializados."
+    },
+    "Fornecedor": {
+      "kind": "Entity",
+      "key": "FornecedorID",
+      "meaning": "Parceiro comercial que fornece produtos e recebe Pedidos de Compra (POs)."
+    },
+    "Contato": {
+      "kind": "Entity",
+      "key": "ContatoID",
+      "meaning": "Informacoes de contato (telefone, e-mail, responsavel) separadas das entidades principais."
+    },
+    "Endereco": {
+      "kind": "Entity",
+      "key": "EnderecoID",
+      "meaning": "Endereco fisico normalizado (logradouro, bairro, cidade, UF, CEP) separado das entidades."
+    },
+    "Produto": {
+      "kind": "Entity",
+      "key": "ProdutoID",
+      "meaning": "Proper Noun Node de identidade do produto (EAN, nome, preco, peso). Estoque vive em isotopos."
+    },
+    "Lote": {
+      "kind": "Entity",
+      "key": "LoteID",
+      "meaning": "Lote fisico de um produto com validade, fabricacao, preco de compra/venda e baixa FEFO."
+    },
+    "PromocaoLote": {
+      "kind": "Entity",
+      "key": "PromocaoID",
+      "meaning": "Registro historico de periodo promocional aplicado a um lote especifico."
+    },
+    "NivelEstoque": {
+      "kind": "Entity",
+      "key": "ProdutoID",
+      "meaning": "Isotopo mutavel que armazena a quantidade fisica atual em estoque (protegido por apoc.lock.nodes)."
+    },
+    "NivelPedido": {
+      "kind": "Entity",
+      "key": "ProdutoID",
+      "meaning": "Isotopo mutavel que armazena a quantidade atualmente em transito em Pedidos de Compra."
+    },
+    "NivelReposicao": {
+      "kind": "Entity",
+      "key": "ProdutoID",
+      "meaning": "Isotopo mutavel que armazena o ponto minimo de reposicao (estoque minimo) do produto."
+    },
+    "Cargo": {
+      "kind": "Entity",
+      "key": "CargoID",
+      "meaning": "Papel organizacional que carrega permissoes RBAC e faixas financeiras L1/L2/L3 (Regras como Dados)."
+    },
+    "Pessoa": {
+      "kind": "Entity",
+      "key": "PessoaID",
+      "meaning": "Dados pessoais (CPF cifrado Fernet LGPD, genero, estado civil, naturalidade, nascimento) separados de Funcionario."
+    },
+    "Dependente": {
+      "kind": "Entity",
+      "key": "DependenteID",
+      "meaning": "Dependente familiar vinculado a uma Pessoa (Never Delete via DependenteAtivO / DependenteRemovidO)."
+    },
+    "Funcionario": {
+      "kind": "Entity",
+      "key": "FuncionarioID",
+      "meaning": "Identidade corporativa do colaborador (matricula, senha hash PBKDF2, jornada e sobrescrita opcional de permissoes)."
+    },
+    "Caixa": {
+      "kind": "Entity",
+      "key": "CaixaID",
+      "meaning": "Terminal fisico de Frente de Caixa (PDV 01 a 06)."
+    },
+    "FormaPagamento": {
+      "kind": "Entity",
+      "key": "FormaPagamentoID",
+      "meaning": "Modalidade de pagamento aceita no PDV (Dinheiro, PIX, Debito, Credito, Vale)."
+    },
+    "Transportadora": {
+      "kind": "Entity",
+      "key": "TransportadoraID",
+      "meaning": "Empresa responsavel pela entrega logistica dos Pedidos de Compra."
+    },
+    "Cliente": {
+      "kind": "Entity",
+      "key": "ClienteID",
+      "meaning": "Cliente do Clube Markt-Plus (CPF/CNPJ, nivel de fidelidade e desconto automatico no PDV)."
+    },
+    "Venda": {
+      "kind": "Entity",
+      "key": "VendaID",
+      "meaning": "Cupom de venda registrado no PDV por um Operador de Caixa (itens na aresta CONTEM_ITEM)."
+    },
+    "PedidoCompra": {
+      "kind": "Entity",
+      "key": "PONumber",
+      "meaning": "Pedido de Compra (PO) governado em cascata L1 -> L2 -> L3, recebimento fisico e pagamento financeiro."
+    },
+    "SolicitacaoCancelamento": {
+      "kind": "Entity",
+      "key": "CancelamentoID",
+      "meaning": "Pedido de cancelamento de item no PDV auditado com decisao de supervisor/gerente."
+    },
+    "PolicyChange": {
+      "kind": "Entity",
+      "key": "PolicyChangeID",
+      "meaning": "Registro imutavel de alteracao governada nas faixas de aprovacao L1/L2/L3."
+    },
+    "RegistroPonto": {
+      "kind": "Entity",
+      "key": "PontoID",
+      "meaning": "Folha diaria de ponto eletronico (4 batidas cronologicas, horas trabalhadas e saldo no banco de horas)."
+    },
+    "Premiacao": {
+      "kind": "Entity",
+      "key": "PremiacaoID",
+      "meaning": "Reconhecimento gerencial auditavel concedido a um funcionario (merito, pontualidade, vendas, lideranca)."
+    },
+    "ResumoMensalPDV": {
+      "kind": "Entity",
+      "key": "AnoMes",
+      "meaning": "Consolidacao mensal imutavel preservada no grafo quando vendas antigas (>12m) sao arquivadas em JSON."
+    },
+    "ExpurgoRetencao": {
+      "kind": "Entity",
+      "key": "ExpurgoID",
+      "meaning": "Log imutavel de auditoria de cada ciclo automatico ou manual da politica de retencao de 12 meses dos PDVs."
+    },
+    "SetoreS": {
+      "kind": "Collection",
+      "key": "Name",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'SetoreS' no grafo Markt-Plus."
+    },
+    "FabricanteS": {
+      "kind": "Collection",
+      "key": "Name",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'FabricanteS' no grafo Markt-Plus."
+    },
+    "TransportadoraS": {
+      "kind": "Collection",
+      "key": "Name",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'TransportadoraS' no grafo Markt-Plus."
+    },
+    "ClienteS": {
+      "kind": "Collection",
+      "key": "Name",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'ClienteS' no grafo Markt-Plus."
+    },
+    "FormaPagamentoS": {
+      "kind": "Collection",
+      "key": "Name",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'FormaPagamentoS' no grafo Markt-Plus."
+    },
+    "CargoS": {
+      "kind": "Collection",
+      "key": "Name",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'CargoS' no grafo Markt-Plus."
+    },
+    "ProdutoS": {
+      "kind": "Collection",
+      "key": "Name",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'ProdutoS' no grafo Markt-Plus."
+    },
+    "ProdutoDisponiveL": {
+      "kind": "Collection",
+      "key": "Status",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'ProdutoDisponiveL' no grafo Markt-Plus."
+    },
+    "ProdutoEstoqueBaixO": {
+      "kind": "Collection",
+      "key": "Status",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'ProdutoEstoqueBaixO' no grafo Markt-Plus."
+    },
+    "ProdutoEsgotadO": {
+      "kind": "Collection",
+      "key": "Status",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'ProdutoEsgotadO' no grafo Markt-Plus."
+    },
+    "ProdutoDescontinuadO": {
+      "kind": "Collection",
+      "key": "Status",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'ProdutoDescontinuadO' no grafo Markt-Plus."
+    },
+    "LoteS": {
+      "kind": "Collection",
+      "key": "Name",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'LoteS' no grafo Markt-Plus."
+    },
+    "LoteAtivO": {
+      "kind": "Collection",
+      "key": "Status",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'LoteAtivO' no grafo Markt-Plus."
+    },
+    "LoteEmPromocaO": {
+      "kind": "Collection",
+      "key": "Status",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'LoteEmPromocaO' no grafo Markt-Plus."
+    },
+    "LoteEsgotadO": {
+      "kind": "Collection",
+      "key": "Status",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'LoteEsgotadO' no grafo Markt-Plus."
+    },
+    "LoteVencidO": {
+      "kind": "Collection",
+      "key": "Status",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'LoteVencidO' no grafo Markt-Plus."
+    },
+    "DiretorioFuncionarioS": {
+      "kind": "Collection",
+      "key": "Name",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'DiretorioFuncionarioS' no grafo Markt-Plus."
+    },
+    "FuncionarioAtivO": {
+      "kind": "Collection",
+      "key": "Status",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'FuncionarioAtivO' no grafo Markt-Plus."
+    },
+    "FuncionarioDesligadO": {
+      "kind": "Collection",
+      "key": "Status",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'FuncionarioDesligadO' no grafo Markt-Plus."
+    },
+    "DependenteS": {
+      "kind": "Collection",
+      "key": "Name",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'DependenteS' no grafo Markt-Plus."
+    },
+    "DependenteAtivO": {
+      "kind": "Collection",
+      "key": "Status",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'DependenteAtivO' no grafo Markt-Plus."
+    },
+    "DependenteRemovidO": {
+      "kind": "Collection",
+      "key": "Status",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'DependenteRemovidO' no grafo Markt-Plus."
+    },
+    "FornecedorS": {
+      "kind": "Collection",
+      "key": "Name",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'FornecedorS' no grafo Markt-Plus."
+    },
+    "FornecedorAtivO": {
+      "kind": "Collection",
+      "key": "Status",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'FornecedorAtivO' no grafo Markt-Plus."
+    },
+    "FornecedorInativO": {
+      "kind": "Collection",
+      "key": "Status",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'FornecedorInativO' no grafo Markt-Plus."
+    },
+    "CaixaS": {
+      "kind": "Collection",
+      "key": "Name",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'CaixaS' no grafo Markt-Plus."
+    },
+    "CaixaAtivO": {
+      "kind": "Collection",
+      "key": "Status",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'CaixaAtivO' no grafo Markt-Plus."
+    },
+    "CaixaManutencaO": {
+      "kind": "Collection",
+      "key": "Status",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'CaixaManutencaO' no grafo Markt-Plus."
+    },
+    "VendaS": {
+      "kind": "Collection",
+      "key": "Name",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'VendaS' no grafo Markt-Plus."
+    },
+    "VendaConcluidA": {
+      "kind": "Collection",
+      "key": "Status",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'VendaConcluidA' no grafo Markt-Plus."
+    },
+    "VendaCanceladA": {
+      "kind": "Collection",
+      "key": "Status",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'VendaCanceladA' no grafo Markt-Plus."
+    },
+    "CancelamentoS": {
+      "kind": "Collection",
+      "key": "Name",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'CancelamentoS' no grafo Markt-Plus."
+    },
+    "CancelamentoPendentE": {
+      "kind": "Collection",
+      "key": "Status",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'CancelamentoPendentE' no grafo Markt-Plus."
+    },
+    "CancelamentoAprovadO": {
+      "kind": "Collection",
+      "key": "Status",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'CancelamentoAprovadO' no grafo Markt-Plus."
+    },
+    "CancelamentoNegadO": {
+      "kind": "Collection",
+      "key": "Status",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'CancelamentoNegadO' no grafo Markt-Plus."
+    },
+    "PoS": {
+      "kind": "Collection",
+      "key": "Name",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'PoS' no grafo Markt-Plus."
+    },
+    "NewPoS": {
+      "kind": "Collection",
+      "key": "Name",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'NewPoS' no grafo Markt-Plus."
+    },
+    "PriorityPoS": {
+      "kind": "Collection",
+      "key": "Name",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'PriorityPoS' no grafo Markt-Plus."
+    },
+    "ApprovedPoS": {
+      "kind": "Collection",
+      "key": "Name",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'ApprovedPoS' no grafo Markt-Plus."
+    },
+    "SubmittedPoS": {
+      "kind": "Collection",
+      "key": "Name",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'SubmittedPoS' no grafo Markt-Plus."
+    },
+    "RejectedPoS": {
+      "kind": "Collection",
+      "key": "Name",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'RejectedPoS' no grafo Markt-Plus."
+    },
+    "CancelledPoS": {
+      "kind": "Collection",
+      "key": "Name",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'CancelledPoS' no grafo Markt-Plus."
+    },
+    "ClosedPoS": {
+      "kind": "Collection",
+      "key": "Name",
+      "meaning": "Colecao de estado/dominio (Lean Node) 'ClosedPoS' no grafo Markt-Plus."
+    }
+  },
+  "relationships": {
+    "TEM_ESTOQUE": {
+      "from": "Empresa",
+      "to": "Estoque",
+      "meaning": "Relacionamento direcionado de :Empresa para :Estoque."
+    },
+    "TEM_SETORES": {
+      "from": "Empresa",
+      "to": "SetoreS",
+      "meaning": "Relacionamento direcionado de :Empresa para :SetoreS."
+    },
+    "TEM_FABRICANTES": {
+      "from": "Empresa",
+      "to": "FabricanteS",
+      "meaning": "Relacionamento direcionado de :Empresa para :FabricanteS."
+    },
+    "TEM_TRANSPORTADORAS": {
+      "from": "Empresa",
+      "to": "TransportadoraS",
+      "meaning": "Relacionamento direcionado de :Empresa para :TransportadoraS."
+    },
+    "TEM_CLIENTES": {
+      "from": "Empresa",
+      "to": "ClienteS",
+      "meaning": "Relacionamento direcionado de :Empresa para :ClienteS."
+    },
+    "TEM_FORMAS_PAGAMENTO": {
+      "from": "Empresa",
+      "to": "FormaPagamentoS",
+      "meaning": "Relacionamento direcionado de :Empresa para :FormaPagamentoS."
+    },
+    "TEM_CARGOS": {
+      "from": "Empresa",
+      "to": "CargoS",
+      "meaning": "Relacionamento direcionado de :Empresa para :CargoS."
+    },
+    "TEM_DIRETORIO_FUNCIONARIOS": {
+      "from": "Empresa",
+      "to": "DiretorioFuncionarioS",
+      "meaning": "Relacionamento direcionado de :Empresa para :DiretorioFuncionarioS."
+    },
+    "TEM_DEPENDENTES": {
+      "from": "Empresa",
+      "to": "DependenteS",
+      "meaning": "Relacionamento direcionado de :Empresa para :DependenteS."
+    },
+    "TEM_FORNECEDORES": {
+      "from": "Empresa",
+      "to": "FornecedorS",
+      "meaning": "Relacionamento direcionado de :Empresa para :FornecedorS."
+    },
+    "TEM_CAIXAS": {
+      "from": "Empresa",
+      "to": "CaixaS",
+      "meaning": "Relacionamento direcionado de :Empresa para :CaixaS."
+    },
+    "TEM_VENDAS": {
+      "from": "Empresa",
+      "to": "VendaS",
+      "meaning": "Relacionamento direcionado de :Empresa para :VendaS."
+    },
+    "TEM_CANCELAMENTOS": {
+      "from": "Empresa",
+      "to": "CancelamentoS",
+      "meaning": "Relacionamento direcionado de :Empresa para :CancelamentoS."
+    },
+    "TEM_PEDIDOS_COMPRA": {
+      "from": "Empresa",
+      "to": "PoS",
+      "meaning": "Relacionamento direcionado de :Empresa para :PoS."
+    },
+    "CONTROLA_SETOR": {
+      "from": "Estoque",
+      "to": "Setor",
+      "meaning": "Relacionamento direcionado de :Estoque para :Setor."
+    },
+    "TEM_PRODUTOS": {
+      "from": "Estoque",
+      "to": "ProdutoS",
+      "meaning": "Relacionamento direcionado de :Estoque para :ProdutoS."
+    },
+    "TEM_SETOR": {
+      "from": "SetoreS",
+      "to": "Setor",
+      "meaning": "Relacionamento direcionado de :SetoreS para :Setor."
+    },
+    "TEM_FABRICANTE": {
+      "from": "FabricanteS",
+      "to": "Fabricante",
+      "meaning": "Relacionamento direcionado de :FabricanteS para :Fabricante."
+    },
+    "TEM_ESTADO_DISPONIVEL": {
+      "from": "ProdutoS",
+      "to": "ProdutoDisponiveL",
+      "meaning": "Relacionamento direcionado de :ProdutoS para :ProdutoDisponiveL."
+    },
+    "TEM_ESTADO_ESTOQUE_BAIXO": {
+      "from": "ProdutoS",
+      "to": "ProdutoEstoqueBaixO",
+      "meaning": "Relacionamento direcionado de :ProdutoS para :ProdutoEstoqueBaixO."
+    },
+    "TEM_ESTADO_ESGOTADO": {
+      "from": "ProdutoS",
+      "to": "ProdutoEsgotadO",
+      "meaning": "Relacionamento direcionado de :ProdutoS para :ProdutoEsgotadO."
+    },
+    "TEM_ESTADO_DESCONTINUADO": {
+      "from": "ProdutoS",
+      "to": "ProdutoDescontinuadO",
+      "meaning": "Relacionamento direcionado de :ProdutoS para :ProdutoDescontinuadO."
+    },
+    "IS_PRODUTO_DISPONIVEL": {
+      "from": "ProdutoDisponiveL",
+      "to": "Produto",
+      "meaning": "Posiciona o Produto na colecao de estado Disponivel (acima do estoque minimo)."
+    },
+    "IS_PRODUTO_ESTOQUE_BAIXO": {
+      "from": "ProdutoEstoqueBaixO",
+      "to": "Produto",
+      "meaning": "Posiciona o Produto na colecao Estoque Baixo (elegivel para reposicao)."
+    },
+    "IS_PRODUTO_ESGOTADO": {
+      "from": "ProdutoEsgotadO",
+      "to": "Produto",
+      "meaning": "Posiciona o Produto na colecao Esgotado (quantidade fisica igual a zero)."
+    },
+    "IS_PRODUTO_DESCONTINUADO": {
+      "from": "ProdutoDescontinuadO",
+      "to": "Produto",
+      "meaning": "Posiciona o Produto na colecao Descontinuado (Never Delete)."
+    },
+    "CONTEM_PRODUTO": {
+      "from": "Setor",
+      "to": "Produto",
+      "meaning": "Relacionamento direcionado de :Setor para :Produto."
+    },
+    "PERTENCE_AO_SETOR": {
+      "from": "Produto",
+      "to": "Setor",
+      "meaning": "Relacionamento direcionado de :Produto para :Setor."
+    },
+    "FABRICADO_POR": {
+      "from": "Produto",
+      "to": "Fabricante",
+      "meaning": "Relacionamento direcionado de :Produto para :Fabricante."
+    },
+    "TEM_FORNECEDOR_PRINCIPAL": {
+      "from": "Produto",
+      "to": "Fornecedor",
+      "meaning": "Relacionamento direcionado de :Produto para :Fornecedor."
+    },
+    "FORNECE_PRODUTO": {
+      "from": "Fornecedor",
+      "to": "Produto",
+      "meaning": "Relacionamento direcionado de :Fornecedor para :Produto."
+    },
+    "TEM_NIVEL_ESTOQUE": {
+      "from": "Produto",
+      "to": "NivelEstoque",
+      "meaning": "Liga o Produto ao seu isotopo mutavel NivelEstoque."
+    },
+    "TEM_NIVEL_PEDIDO": {
+      "from": "Produto",
+      "to": "NivelPedido",
+      "meaning": "Liga o Produto ao seu isotopo mutavel NivelPedido."
+    },
+    "TEM_NIVEL_REPOSICAO": {
+      "from": "Produto",
+      "to": "NivelReposicao",
+      "meaning": "Liga o Produto ao seu isotopo mutavel NivelReposicao."
+    },
+    "TEM_LOTE": {
+      "from": "Produto",
+      "to": "Lote",
+      "meaning": "Liga o Produto aos seus Lotes fisicos (consumidos por ordem FEFO)."
+    },
+    "TEM_LOTES": {
+      "from": "Estoque",
+      "to": "LoteS",
+      "meaning": "Relacionamento direcionado de :Estoque para :LoteS."
+    },
+    "TEM_ESTADO_LOTE_ATIVO": {
+      "from": "LoteS",
+      "to": "LoteAtivO",
+      "meaning": "Relacionamento direcionado de :LoteS para :LoteAtivO."
+    },
+    "TEM_ESTADO_LOTE_PROMOCAO": {
+      "from": "LoteS",
+      "to": "LoteEmPromocaO",
+      "meaning": "Relacionamento direcionado de :LoteS para :LoteEmPromocaO."
+    },
+    "TEM_ESTADO_LOTE_ESGOTADO": {
+      "from": "LoteS",
+      "to": "LoteEsgotadO",
+      "meaning": "Relacionamento direcionado de :LoteS para :LoteEsgotadO."
+    },
+    "TEM_ESTADO_LOTE_VENCIDO": {
+      "from": "LoteS",
+      "to": "LoteVencidO",
+      "meaning": "Relacionamento direcionado de :LoteS para :LoteVencidO."
+    },
+    "IS_LOTE_ATIVO": {
+      "from": "LoteAtivO",
+      "to": "Lote",
+      "meaning": "Relacionamento direcionado de :LoteAtivO para :Lote."
+    },
+    "IS_LOTE_EM_PROMOCAO": {
+      "from": "LoteEmPromocaO",
+      "to": "Lote",
+      "meaning": "Relacionamento direcionado de :LoteEmPromocaO para :Lote."
+    },
+    "IS_LOTE_ESGOTADO": {
+      "from": "LoteEsgotadO",
+      "to": "Lote",
+      "meaning": "Relacionamento direcionado de :LoteEsgotadO para :Lote."
+    },
+    "IS_LOTE_VENCIDO": {
+      "from": "LoteVencidO",
+      "to": "Lote",
+      "meaning": "Relacionamento direcionado de :LoteVencidO para :Lote."
+    },
+    "TEVE_PROMOCAO": {
+      "from": "Lote",
+      "to": "PromocaoLote",
+      "meaning": "Liga o Lote aos seus periodos promocionais (PromocaoLote)."
+    },
+    "LOTE_CADASTRADO_POR": {
+      "from": "Lote",
+      "to": "Funcionario",
+      "meaning": "Audita qual Funcionario cadastrou o Lote e em qual DataHora."
+    },
+    "GEROU_LOTE": {
+      "from": "PedidoCompra",
+      "to": "Lote",
+      "meaning": "Rastreia qual PedidoCompra originou a entrada do Lote no recebimento fisico."
+    },
+    "BAIXOU_DO_LOTE": {
+      "from": "Venda",
+      "to": "Lote",
+      "meaning": "Registra a baixa FEFO de cada Venda sobre um Lote com quantidade, preco praticado e flag promocional."
+    },
+    "HAS_FORNECEDOR_ATIVO_STATE": {
+      "from": "FornecedorS",
+      "to": "FornecedorAtivO",
+      "meaning": "Relacionamento direcionado de :FornecedorS para :FornecedorAtivO."
+    },
+    "HAS_FORNECEDOR_INATIVO_STATE": {
+      "from": "FornecedorS",
+      "to": "FornecedorInativO",
+      "meaning": "Relacionamento direcionado de :FornecedorS para :FornecedorInativO."
+    },
+    "IS_FORNECEDOR_ATIVO": {
+      "from": "FornecedorAtivO",
+      "to": "Fornecedor",
+      "meaning": "Relacionamento direcionado de :FornecedorAtivO para :Fornecedor."
+    },
+    "IS_FORNECEDOR_INATIVO": {
+      "from": "FornecedorInativO",
+      "to": "Fornecedor",
+      "meaning": "Relacionamento direcionado de :FornecedorInativO para :Fornecedor."
+    },
+    "TEM_CONTATO": {
+      "from": "Fornecedor",
+      "to": "Contato",
+      "meaning": "Relacionamento direcionado de :Fornecedor para :Contato."
+    },
+    "TEM_ENDERECO_FORNECEDOR": {
+      "from": "Fornecedor",
+      "to": "Endereco",
+      "meaning": "Relacionamento direcionado de :Fornecedor para :Endereco."
+    },
+    "FORNECE_PARA": {
+      "from": "Fornecedor",
+      "to": "Setor",
+      "meaning": "Relacionamento direcionado de :Fornecedor para :Setor."
+    },
+    "HAS_FUNCIONARIO_ATIVO_STATE": {
+      "from": "DiretorioFuncionarioS",
+      "to": "FuncionarioAtivO",
+      "meaning": "Relacionamento direcionado de :DiretorioFuncionarioS para :FuncionarioAtivO."
+    },
+    "HAS_FUNCIONARIO_DESLIGADO_STATE": {
+      "from": "DiretorioFuncionarioS",
+      "to": "FuncionarioDesligadO",
+      "meaning": "Relacionamento direcionado de :DiretorioFuncionarioS para :FuncionarioDesligadO."
+    },
+    "IS_FUNCIONARIO_ATIVO": {
+      "from": "FuncionarioAtivO",
+      "to": "Funcionario",
+      "meaning": "Relacionamento direcionado de :FuncionarioAtivO para :Funcionario."
+    },
+    "IS_FUNCIONARIO_DESLIGADO": {
+      "from": "FuncionarioDesligadO",
+      "to": "Funcionario",
+      "meaning": "Relacionamento direcionado de :FuncionarioDesligadO para :Funcionario."
+    },
+    "TEM_CARGO": {
+      "from": "CargoS",
+      "to": "Cargo",
+      "meaning": "Relacionamento direcionado de :CargoS para :Cargo."
+    },
+    "CARGO_ATIVO": {
+      "from": "Cargo",
+      "to": "Funcionario",
+      "meaning": "Indica o Cargo atualmente ocupado pelo Funcionario."
+    },
+    "CARGO_ANTERIOR": {
+      "from": "Cargo",
+      "to": "Funcionario",
+      "meaning": "Preserva o historico temporal (Desde/Ate) de cargos anteriores do Funcionario."
+    },
+    "TEM_PESSOA": {
+      "from": "Funcionario",
+      "to": "Pessoa",
+      "meaning": "Relacionamento direcionado de :Funcionario para :Pessoa."
+    },
+    "TEM_ENDERECO_PESSOA": {
+      "from": "Pessoa",
+      "to": "Endereco",
+      "meaning": "Relacionamento direcionado de :Pessoa para :Endereco."
+    },
+    "TEM_DEPENDENTE": {
+      "from": "Pessoa",
+      "to": "Dependente",
+      "meaning": "Vincula a Pessoa aos seus Dependentes familiares."
+    },
+    "HAS_DEPENDENTE_ATIVO_STATE": {
+      "from": "DependenteS",
+      "to": "DependenteAtivO",
+      "meaning": "Relacionamento direcionado de :DependenteS para :DependenteAtivO."
+    },
+    "HAS_DEPENDENTE_REMOVIDO_STATE": {
+      "from": "DependenteS",
+      "to": "DependenteRemovidO",
+      "meaning": "Relacionamento direcionado de :DependenteS para :DependenteRemovidO."
+    },
+    "IS_DEPENDENTE_ATIVO": {
+      "from": "DependenteAtivO",
+      "to": "Dependente",
+      "meaning": "Posiciona o Dependente como ativo no cadastro de RH."
+    },
+    "IS_DEPENDENTE_REMOVIDO": {
+      "from": "DependenteRemovidO",
+      "to": "Dependente",
+      "meaning": "Arquiva o Dependente removido sem deleta-lo do grafo (Never Delete)."
+    },
+    "TRABALHA_NA": {
+      "from": "Funcionario",
+      "to": "Empresa",
+      "meaning": "Relacionamento direcionado de :Funcionario para :Empresa."
+    },
+    "REPORTA_PARA": {
+      "from": "Funcionario",
+      "to": "Funcionario",
+      "meaning": "Define a hierarquia direta entre Funcionario subordinado e seu Supervisor/Gerente."
+    },
+    "HAS_CAIXA_ATIVO_STATE": {
+      "from": "CaixaS",
+      "to": "CaixaAtivO",
+      "meaning": "Relacionamento direcionado de :CaixaS para :CaixaAtivO."
+    },
+    "HAS_CAIXA_MANUTENCAO_STATE": {
+      "from": "CaixaS",
+      "to": "CaixaManutencaO",
+      "meaning": "Relacionamento direcionado de :CaixaS para :CaixaManutencaO."
+    },
+    "IS_CAIXA_ATIVO": {
+      "from": "CaixaAtivO",
+      "to": "Caixa",
+      "meaning": "Relacionamento direcionado de :CaixaAtivO para :Caixa."
+    },
+    "IS_CAIXA_MANUTENCAO": {
+      "from": "CaixaManutencaO",
+      "to": "Caixa",
+      "meaning": "Relacionamento direcionado de :CaixaManutencaO para :Caixa."
+    },
+    "TEM_FORMA_PAGAMENTO": {
+      "from": "FormaPagamentoS",
+      "to": "FormaPagamento",
+      "meaning": "Relacionamento direcionado de :FormaPagamentoS para :FormaPagamento."
+    },
+    "TEM_TRANSPORTADORA": {
+      "from": "TransportadoraS",
+      "to": "Transportadora",
+      "meaning": "Relacionamento direcionado de :TransportadoraS para :Transportadora."
+    },
+    "TEM_CLIENTE": {
+      "from": "ClienteS",
+      "to": "Cliente",
+      "meaning": "Relacionamento direcionado de :ClienteS para :Cliente."
+    },
+    "TEM_ENDERECO_CLIENTE": {
+      "from": "Cliente",
+      "to": "Endereco",
+      "meaning": "Relacionamento direcionado de :Cliente para :Endereco."
+    },
+    "TEM_ESTADO_CONCLUIDA": {
+      "from": "VendaS",
+      "to": "VendaConcluidA",
+      "meaning": "Relacionamento direcionado de :VendaS para :VendaConcluidA."
+    },
+    "TEM_ESTADO_CANCELADA": {
+      "from": "VendaS",
+      "to": "VendaCanceladA",
+      "meaning": "Relacionamento direcionado de :VendaS para :VendaCanceladA."
+    },
+    "IS_VENDA_CONCLUIDA": {
+      "from": "VendaConcluidA",
+      "to": "Venda",
+      "meaning": "Relacionamento direcionado de :VendaConcluidA para :Venda."
+    },
+    "IS_VENDA_CANCELADA": {
+      "from": "VendaCanceladA",
+      "to": "Venda",
+      "meaning": "Relacionamento direcionado de :VendaCanceladA para :Venda."
+    },
+    "REALIZADA_POR": {
+      "from": "Venda",
+      "to": "Funcionario",
+      "meaning": "Vincula a Venda ao Operador de Caixa (Funcionario) que a registrou."
+    },
+    "NO_CAIXA": {
+      "from": "Venda",
+      "to": "Caixa",
+      "meaning": "Relacionamento direcionado de :Venda para :Caixa."
+    },
+    "PAGO_COM": {
+      "from": "Venda",
+      "to": "FormaPagamento",
+      "meaning": "Relacionamento direcionado de :Venda para :FormaPagamento."
+    },
+    "VENDA_PARA_CLIENTE": {
+      "from": "Venda",
+      "to": "Cliente",
+      "meaning": "Relacionamento direcionado de :Venda para :Cliente."
+    },
+    "CONTEM_ITEM": {
+      "from": "Venda",
+      "to": "Produto",
+      "meaning": "Registra quantidade, preco unitario, desconto e subtotal de cada Produto em uma Venda."
+    },
+    "HAS_NEW_PO_STATE": {
+      "from": "PoS",
+      "to": "NewPoS",
+      "meaning": "Relacionamento direcionado de :PoS para :NewPoS."
+    },
+    "HAS_PRIORITY_PO_STATE": {
+      "from": "PoS",
+      "to": "PriorityPoS",
+      "meaning": "Relacionamento direcionado de :PoS para :PriorityPoS."
+    },
+    "HAS_APPROVED_PO_STATE": {
+      "from": "PoS",
+      "to": "ApprovedPoS",
+      "meaning": "Relacionamento direcionado de :PoS para :ApprovedPoS."
+    },
+    "HAS_SUBMITTED_PO_STATE": {
+      "from": "PoS",
+      "to": "SubmittedPoS",
+      "meaning": "Relacionamento direcionado de :PoS para :SubmittedPoS."
+    },
+    "HAS_REJECTED_PO_STATE": {
+      "from": "PoS",
+      "to": "RejectedPoS",
+      "meaning": "Relacionamento direcionado de :PoS para :RejectedPoS."
+    },
+    "HAS_CANCELLED_PO_STATE": {
+      "from": "PoS",
+      "to": "CancelledPoS",
+      "meaning": "Relacionamento direcionado de :PoS para :CancelledPoS."
+    },
+    "HAS_CLOSED_PO_STATE": {
+      "from": "PoS",
+      "to": "ClosedPoS",
+      "meaning": "Relacionamento direcionado de :PoS para :ClosedPoS."
+    },
+    "IS_NEW_PO_STATE": {
+      "from": "NewPoS",
+      "to": "PedidoCompra",
+      "meaning": "Relacionamento direcionado de :NewPoS para :PedidoCompra."
+    },
+    "IS_PRIORITY_PO_STATE": {
+      "from": "PriorityPoS",
+      "to": "PedidoCompra",
+      "meaning": "Relacionamento direcionado de :PriorityPoS para :PedidoCompra."
+    },
+    "IS_APPROVED_PO_STATE": {
+      "from": "ApprovedPoS",
+      "to": "PedidoCompra",
+      "meaning": "Relacionamento direcionado de :ApprovedPoS para :PedidoCompra."
+    },
+    "IS_SUBMITTED_PO_STATE": {
+      "from": "SubmittedPoS",
+      "to": "PedidoCompra",
+      "meaning": "Relacionamento direcionado de :SubmittedPoS para :PedidoCompra."
+    },
+    "IS_REJECTED_PO_STATE": {
+      "from": "RejectedPoS",
+      "to": "PedidoCompra",
+      "meaning": "Relacionamento direcionado de :RejectedPoS para :PedidoCompra."
+    },
+    "IS_CANCELLED_PO_STATE": {
+      "from": "CancelledPoS",
+      "to": "PedidoCompra",
+      "meaning": "Relacionamento direcionado de :CancelledPoS para :PedidoCompra."
+    },
+    "IS_CLOSED_PO_STATE": {
+      "from": "ClosedPoS",
+      "to": "PedidoCompra",
+      "meaning": "Relacionamento direcionado de :ClosedPoS para :PedidoCompra."
+    },
+    "PO_CRIADO_POR": {
+      "from": "PedidoCompra",
+      "to": "Funcionario",
+      "meaning": "Audita qual Funcionario criou o PedidoCompra, com Origem e Justificativa."
+    },
+    "PO_PARA_FORNECEDOR": {
+      "from": "PedidoCompra",
+      "to": "Fornecedor",
+      "meaning": "Relacionamento direcionado de :PedidoCompra para :Fornecedor."
+    },
+    "PO_TRANSPORTADORA": {
+      "from": "PedidoCompra",
+      "to": "Transportadora",
+      "meaning": "Relacionamento direcionado de :PedidoCompra para :Transportadora."
+    },
+    "PO_APROVADO_POR": {
+      "from": "PedidoCompra",
+      "to": "Funcionario",
+      "meaning": "Relacionamento direcionado de :PedidoCompra para :Funcionario."
+    },
+    "PO_REJEITADO_POR": {
+      "from": "PedidoCompra",
+      "to": "Funcionario",
+      "meaning": "Relacionamento direcionado de :PedidoCompra para :Funcionario."
+    },
+    "PO_CANCELADO_POR": {
+      "from": "PedidoCompra",
+      "to": "Funcionario",
+      "meaning": "Relacionamento direcionado de :PedidoCompra para :Funcionario."
+    },
+    "HAS_L1_PO_APPROVAL": {
+      "from": "PedidoCompra",
+      "to": "Funcionario",
+      "meaning": "Registra aprovacao/visto L1 do PedidoCompra com DataHora, Comentario e Origem."
+    },
+    "HAS_L1_PO_REJECTION": {
+      "from": "PedidoCompra",
+      "to": "Funcionario",
+      "meaning": "Relacionamento direcionado de :PedidoCompra para :Funcionario."
+    },
+    "HAS_L2_PO_APPROVAL": {
+      "from": "PedidoCompra",
+      "to": "Funcionario",
+      "meaning": "Registra aprovacao/visto L2 do PedidoCompra com DataHora, Comentario e Origem."
+    },
+    "HAS_L2_PO_REJECTION": {
+      "from": "PedidoCompra",
+      "to": "Funcionario",
+      "meaning": "Relacionamento direcionado de :PedidoCompra para :Funcionario."
+    },
+    "HAS_L3_PO_APPROVAL": {
+      "from": "PedidoCompra",
+      "to": "Funcionario",
+      "meaning": "Registra aprovacao final L3 do PedidoCompra (inclusive PriorityPoS)."
+    },
+    "HAS_L3_PO_REJECTION": {
+      "from": "PedidoCompra",
+      "to": "Funcionario",
+      "meaning": "Relacionamento direcionado de :PedidoCompra para :Funcionario."
+    },
+    "HAS_PREVIOUS_PO": {
+      "from": "PedidoCompra",
+      "to": "PedidoCompra",
+      "meaning": "Encadeia um PedidoCompra resubmetido ao PO anterior rejeitado (rastreabilidade completa)."
+    },
+    "HAS_BUYER_PO_APPROVAL": {
+      "from": "PedidoCompra",
+      "to": "Funcionario",
+      "meaning": "Registra submissao oficial do PO aprovado ao fornecedor."
+    },
+    "HAS_WAREHOUSE_DELIVERY": {
+      "from": "PedidoCompra",
+      "to": "Funcionario",
+      "meaning": "Registra conferencia fisica da entrega no deposito e geracao de Lotes."
+    },
+    "HAS_FINANCE_PAYMENT": {
+      "from": "PedidoCompra",
+      "to": "Funcionario",
+      "meaning": "Registra pagamento financeiro e encerramento do PO em ClosedPoS."
+    },
+    "TEM_ITEM_PO": {
+      "from": "PedidoCompra",
+      "to": "Produto",
+      "meaning": "Relacionamento direcionado de :PedidoCompra para :Produto."
+    },
+    "REQUESTED_BY": {
+      "from": "PolicyChange",
+      "to": "Funcionario",
+      "meaning": "Audita o Funcionario que solicitou uma alteracao de politica L1/L2/L3 (:PolicyChange)."
+    },
+    "CHANGED_ROLE": {
+      "from": "PolicyChange",
+      "to": "Cargo",
+      "meaning": "Liga a alteracao (:PolicyChange) a cada Cargo cujas faixas foram atualizadas."
+    },
+    "REGISTROU_PONTO": {
+      "from": "Funcionario",
+      "to": "RegistroPonto",
+      "meaning": "Liga o Funcionario aos seus registros diarios de Ponto Eletronico (4 batidas)."
+    },
+    "PREMIOU_FUNCIONARIO": {
+      "from": "Premiacao",
+      "to": "Funcionario",
+      "meaning": "Liga uma Premiacao ao Funcionario premiado."
+    },
+    "PREMIADO_POR": {
+      "from": "Premiacao",
+      "to": "Funcionario",
+      "meaning": "Audita qual Gerente concedeu a Premiacao."
+    },
+    "TEM_ESTADO_PENDENTE": {
+      "from": "CancelamentoS",
+      "to": "CancelamentoPendentE",
+      "meaning": "Relacionamento direcionado de :CancelamentoS para :CancelamentoPendentE."
+    },
+    "TEM_ESTADO_APROVADO": {
+      "from": "CancelamentoS",
+      "to": "CancelamentoAprovadO",
+      "meaning": "Relacionamento direcionado de :CancelamentoS para :CancelamentoAprovadO."
+    },
+    "TEM_ESTADO_NEGADO": {
+      "from": "CancelamentoS",
+      "to": "CancelamentoNegadO",
+      "meaning": "Relacionamento direcionado de :CancelamentoS para :CancelamentoNegadO."
+    },
+    "IS_CANCELAMENTO_PENDENTE": {
+      "from": "CancelamentoPendentE",
+      "to": "SolicitacaoCancelamento",
+      "meaning": "Relacionamento direcionado de :CancelamentoPendentE para :SolicitacaoCancelamento."
+    },
+    "IS_CANCELAMENTO_APROVADO": {
+      "from": "CancelamentoAprovadO",
+      "to": "SolicitacaoCancelamento",
+      "meaning": "Relacionamento direcionado de :CancelamentoAprovadO para :SolicitacaoCancelamento."
+    },
+    "IS_CANCELAMENTO_NEGADO": {
+      "from": "CancelamentoNegadO",
+      "to": "SolicitacaoCancelamento",
+      "meaning": "Relacionamento direcionado de :CancelamentoNegadO para :SolicitacaoCancelamento."
+    },
+    "CANCELAMENTO_NA_VENDA": {
+      "from": "SolicitacaoCancelamento",
+      "to": "Venda",
+      "meaning": "Relacionamento direcionado de :SolicitacaoCancelamento para :Venda."
+    },
+    "CANCELAMENTO_NO_CAIXA": {
+      "from": "SolicitacaoCancelamento",
+      "to": "Caixa",
+      "meaning": "Relacionamento direcionado de :SolicitacaoCancelamento para :Caixa."
+    },
+    "CANCELAMENTO_DO_PRODUTO": {
+      "from": "SolicitacaoCancelamento",
+      "to": "Produto",
+      "meaning": "Relacionamento direcionado de :SolicitacaoCancelamento para :Produto."
+    },
+    "SOLICITADO_POR": {
+      "from": "SolicitacaoCancelamento",
+      "to": "Funcionario",
+      "meaning": "Relacionamento direcionado de :SolicitacaoCancelamento para :Funcionario."
+    },
+    "DECIDIDO_POR": {
+      "from": "SolicitacaoCancelamento",
+      "to": "Funcionario",
+      "meaning": "Audita o Supervisor/Gerente que aprovou ou negou uma SolicitacaoCancelamento no PDV."
+    },
+    "TEM_RESUMO_MENSAL_PDV": {
+      "from": "Empresa",
+      "to": "ResumoMensalPDV",
+      "meaning": "Liga a Empresa aos resumos mensais consolidados preservados apos o expurgo de 12 meses."
+    },
+    "REGISTROU_EXPURGO_RETENCAO": {
+      "from": "Empresa",
+      "to": "ExpurgoRetencao",
+      "meaning": "Liga a Empresa ao log imutavel de cada execucao da politica de retencao 12M."
+    },
+    "EXPURGO_EXECUTADO_POR": {
+      "from": "ExpurgoRetencao",
+      "to": "Funcionario",
+      "meaning": "Audita o Gerente que disparou manualmente um expurgo de retencao."
+    }
+  }
+}

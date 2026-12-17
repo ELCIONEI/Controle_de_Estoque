@@ -1,6 +1,31 @@
 // ============================================================================
-// GRAPH TYPE schema for Markt-Plus v1.0 (Cypher 25 / Neo4j 2026+)
-// Modelado no padrao Graph-Native Markt-Plus
+// GRAPH TYPE schema for Markt-Plus — ONTOLOGY_VERSION: v1.5 (Cypher 25 / Neo4j 2026+)
+// Modelado nos principios Graph-Native (referencia arquitetural: NorthWind PLUS / Marcos Pinedo)
+//
+// CHANGELOG:
+//   v1.0 — Base Graph-Native (Produtos, Isotopos, Lotes FEFO, Compras L1/L2/L3, RH, PDV)
+//   v1.1 — Auditoria de autoria em lotes (LOTE_CADASTRADO_POR) e segregacao PDV
+//   v1.2 — Ponto Eletronico 4 Batidas (:RegistroPonto) e Premiacoes (:Premiacao)
+//   v1.3 — Perfil pessoal RH, Dependentes (:Dependente) e permissoes individuais
+//   v1.4 — Politica de Retencao 12 Meses dos PDVs (:ResumoMensalPDV, :ExpurgoRetencao)
+//   v1.5 — Never Delete em Dependentes (:DependenteS / :DependenteAtivO / :DependenteRemovidO),
+//          Ontologia RDF/TTL, kb/semantics.json, catalogo de templates e What-If L1/L2/L3.
+//
+// ISOTOPOS & EXCECOES DOCUMENTADAS (Regra 4 & Regra 5 do guia Graph-Native):
+//   1. Isotopos mutaveis em lugar:
+//      - NivelEstoque.Quantidade (lock via apoc.lock.nodes)
+//      - NivelPedido.QuantidadeEmPedido (lock via apoc.lock.nodes)
+//      - NivelReposicao.EstoqueMinimo (lock via apoc.lock.nodes)
+//   2. Excecoes operacionais mutaveis declaradas:
+//      - Lote.QuantidadeLote e Lote.DataEsgotamento (atualizados sob apoc.lock.nodes na baixa FEFO)
+//      - RegistroPonto (acumulacao diaria das 4 batidas cronologicas no mesmo dia)
+//   3. Excecao explicita de negocio ao Never Delete (decisao do usuario):
+//      - Expurgo automatico de retencao 12 meses de :Venda e :SolicitacaoCancelamento:
+//        antes da remocao operacional, grava arquivo morto JSON fiscal, consolida
+//        :ResumoMensalPDV e registra auditoria imutavel em :ExpurgoRetencao.
+//   4. Propriedades de compatibilidade/legado mantidas opcionais (estado canonico vive nas colecoes):
+//      - Lote.StatusLote (estado canonico: LoteAtivO / LoteEmPromocaO / LoteEsgotadO / LoteVencidO)
+//      - SolicitacaoCancelamento.AutorizadoPorNome (decisor canonico: aresta DECIDIDO_POR)
 // ============================================================================
 
 ALTER CURRENT GRAPH TYPE SET {};
@@ -325,6 +350,10 @@ ALTER CURRENT GRAPH TYPE SET {
 (fati:FuncionarioAtivO => { Status :: STRING NOT NULL }) REQUIRE (fati.Status) IS KEY,
 (fdes:FuncionarioDesligadO => { Status :: STRING NOT NULL }) REQUIRE (fdes.Status) IS KEY,
 
+(deps:DependenteS => { Name :: STRING NOT NULL }) REQUIRE (deps.Name) IS KEY,
+(depa:DependenteAtivO => { Status :: STRING NOT NULL }) REQUIRE (depa.Status) IS KEY,
+(depr:DependenteRemovidO => { Status :: STRING NOT NULL }) REQUIRE (depr.Status) IS KEY,
+
 (forns:FornecedorS => { Name :: STRING NOT NULL }) REQUIRE (forns.Name) IS KEY,
 (forna:FornecedorAtivO => { Status :: STRING NOT NULL }) REQUIRE (forna.Status) IS KEY,
 (forni:FornecedorInativO => { Status :: STRING NOT NULL }) REQUIRE (forni.Status) IS KEY,
@@ -362,6 +391,7 @@ ALTER CURRENT GRAPH TYPE SET {
 (:Empresa)-[:TEM_FORMAS_PAGAMENTO => {}]->(:FormaPagamentoS),
 (:Empresa)-[:TEM_CARGOS => {}]->(:CargoS),
 (:Empresa)-[:TEM_DIRETORIO_FUNCIONARIOS => {}]->(:DiretorioFuncionarioS),
+(:Empresa)-[:TEM_DEPENDENTES => {}]->(:DependenteS),
 (:Empresa)-[:TEM_FORNECEDORES => {}]->(:FornecedorS),
 (:Empresa)-[:TEM_CAIXAS => {}]->(:CaixaS),
 (:Empresa)-[:TEM_VENDAS => {}]->(:VendaS),
@@ -424,6 +454,10 @@ ALTER CURRENT GRAPH TYPE SET {
 (:Funcionario)-[:TEM_PESSOA => {}]->(:Pessoa),
 (:Pessoa)-[:TEM_ENDERECO_PESSOA => {}]->(:Endereco),
 (:Pessoa)-[:TEM_DEPENDENTE => {}]->(:Dependente),
+(:DependenteS)-[:HAS_DEPENDENTE_ATIVO_STATE => {}]->(:DependenteAtivO),
+(:DependenteS)-[:HAS_DEPENDENTE_REMOVIDO_STATE => {}]->(:DependenteRemovidO),
+(:DependenteAtivO)-[:IS_DEPENDENTE_ATIVO => {Desde :: ZONED DATETIME NOT NULL}]->(:Dependente),
+(:DependenteRemovidO)-[:IS_DEPENDENTE_REMOVIDO => {DataHora :: ZONED DATETIME NOT NULL}]->(:Dependente),
 (:Funcionario)-[:TRABALHA_NA => {Desde :: DATE}]->(:Empresa),
 (:Funcionario)-[:REPORTA_PARA => {}]->(:Funcionario),
 

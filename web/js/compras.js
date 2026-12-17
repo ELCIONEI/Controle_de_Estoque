@@ -583,12 +583,68 @@ async function carregarPolitica() {
     .join("");
 }
 
+async function ensaiarWhatIfFaixas() {
+  const l1 = parseFloat(document.getElementById("pol-l1").value);
+  const l2 = parseFloat(document.getElementById("pol-l2").value);
+  const l3 = parseFloat(document.getElementById("pol-l3").value);
+  const box = document.getElementById("whatif-box");
+  box.style.display = "block";
+  box.innerHTML = `<span class="muted">Simulando What-If em cópia somente leitura...</span>`;
+
+  const resp = await fetch("/api/compras/faixas/what-if", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ l1, l2, l3, dias_historico: 90 }),
+  });
+  const d = await resp.json();
+  if (!resp.ok) {
+    box.innerHTML = `<strong style="color:#ec7063;">⚠️ ${d.detail || "Parâmetros inválidos para simulação."}</strong>`;
+    return;
+  }
+
+  const da = d.distribuicao_atual || {};
+  const dp = d.distribuicao_proposta || {};
+  const imp = d.pos_impactados || [];
+  const avisosHtml = (d.avisos || []).map((a) => `<li style="color:#fad7a0;">${a}</li>`).join("");
+  const premHtml = (d.premissas || []).map((p) => `<li class="muted">${p}</li>`).join("");
+  const impRows = imp.length
+    ? `<div style="margin-top:10px; overflow-x:auto;"><table style="width:100%; font-size:12px;"><thead><tr><th>PO</th><th>Fornecedor</th><th>Estado</th><th>Valor</th><th>Alçada Atual → Proposta</th></tr></thead><tbody>${imp
+        .map(
+          (x) =>
+            `<tr><td class="mono"><strong>${x.po_number}</strong></td><td>${x.fornecedor}</td><td>${x.estado_grafo}</td><td>${moeda(x.valor_total)}</td><td><strong>${x.alcada_atual}</strong> → <strong style="color:#5dade2;">${x.alcada_proposta}</strong></td></tr>`
+        )
+        .join("")}</tbody></table></div>`
+    : "";
+
+  box.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+      <strong style="color:#85c1e9;">🔮 Resultado do Ensaio What-If (Read-Only · 0 gravações no grafo)</strong>
+      <span class="badge badge-azul">${d.total_pos_analisados} POs analisados · ${d.total_pos_impactados} mudariam de faixa</span>
+    </div>
+    <div style="margin-top:10px; display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:13px;">
+      <div style="background:#1c202c; padding:10px; border-radius:8px;">
+        <strong>Distribuição Atual:</strong><br>
+        L1: <strong>${da.L1 || 0}</strong> · L2: <strong>${da.L2 || 0}</strong> · L3: <strong>${da.L3 || 0}</strong> · Acima L3: <strong>${da.ACIMA_L3 || 0}</strong>
+      </div>
+      <div style="background:#1c202c; padding:10px; border-radius:8px;">
+        <strong>Distribuição Proposta:</strong><br>
+        L1: <strong>${dp.L1 || 0}</strong> · L2: <strong>${dp.L2 || 0}</strong> · L3: <strong>${dp.L3 || 0}</strong> · Acima L3: <strong style="color:${dp.ACIMA_L3 ? "#ec7063" : "#2ecc71"};">${dp.ACIMA_L3 || 0}</strong>
+      </div>
+    </div>
+    ${impRows}
+    <ul style="margin:10px 0 0 18px; font-size:12px;">${avisosHtml}${premHtml}</ul>
+  `;
+}
+
 async function salvarPoliticaFaixas() {
   const l1 = parseFloat(document.getElementById("pol-l1").value);
   const l2 = parseFloat(document.getElementById("pol-l2").value);
   const l3 = parseFloat(document.getElementById("pol-l3").value);
   const justificativa = document.getElementById("pol-just").value.trim();
   if (!justificativa) return alert("Informe a justificativa da alteração.");
+  if (!confirm(`Confirmar alteração governada das faixas para L1=${moeda(l1)}, L2=${moeda(l2)}, L3=${moeda(l3)}?\nUm nó imutável (:PolicyChange) será gravado no grafo.`)) {
+    return;
+  }
 
   const resp = await fetch("/api/compras/faixas", {
     method: "PUT",
@@ -599,6 +655,7 @@ async function salvarPoliticaFaixas() {
   if (!resp.ok) return alert(data.detail || "Alteração recusada.");
   alert(data.mensagem);
   document.getElementById("pol-just").value = "";
+  document.getElementById("whatif-box").style.display = "none";
   await carregarFaixas();
   carregarPolitica();
 }
