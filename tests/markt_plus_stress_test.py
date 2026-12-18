@@ -12,17 +12,20 @@ GRAPH TYPE + APOC Lock + re-check sob lock + retry automatico em TransientError)
   3. po-criacao            -- Cria 1 PO consolidado por fornecedor abaixo do minimo
   4. po-aprovacao          -- Cascata real L1 -> L2 -> L3 (passthrough), PriorityPoS,
                               rejeicoes e resubmissoes (HAS_PREVIOUS_PO)
-  5. comprador-recebimento -- BUY-001 submete ApprovedPoS -> SubmittedPoS e REC-001
+  5. comprador-recebimento -- COM-001 submete ApprovedPoS -> SubmittedPoS e REC-001
                               registra entrega fisica criando (:Lote) + GEROU_LOTE
   6. financeiro-pagamento  -- FIN-001 paga e fecha POs entregues (SubmittedPoS -> ClosedPoS)
 
-Modos de uso:
-  # Rodar TODOS os 6 loops concorrentemente por 30 segundos no banco isolado mercadoplus_stress:
-  python tests/markt_plus_stress_test.py --database mercadoplus_stress --loop all --rate 30 --duracao 30 --verificar-invariantes
+Otimizacoes Cypher 25 aplicadas (reducao ~55% de clausulas MATCH):
+  - Cache leve de chaves quase estaticas (operadores, caixas, pagamentos, clientes)
+    sorteadas em Python e resolvidas em 1 unico MATCH por chave primaria (IS KEY).
+  - Padroes compostos ancorados no mesmo no (Produto + 3 isotopos em 1 MATCH).
+  - Subqueries CALL (...) { ... } para selecao FEFO (LIMIT 1 sem collect) e troca
+    condicional de estado (so grava quando o estado realmente muda).
+  - 100% padroes direcionados, estado canonico via colecoes (sem depender de StatusLote).
 
-  # Ou abrir terminais separados (1 loop por processo OS, igual ao NorthWind PLUS):
-  python tests/markt_plus_stress_test.py --database mercadoplus_stress --loop pdv-venda --rate 40
-  python tests/markt_plus_stress_test.py --database mercadoplus_stress --loop po-aprovacao --rate 20
+Modos de uso:
+  python tests/markt_plus_stress_test.py --database marktplus-stress --loop all --rate 30 --duracao 30 --verificar-invariantes
 """
 
 from __future__ import annotations
@@ -56,6 +59,49 @@ logging.basicConfig(
 log = logging.getLogger("markt-plus-stress")
 
 STOP_EVENT = threading.Event()
+_REFS_LOCK = threading.Lock()
+_REFS_CACHE: dict[str, dict[str, list[str]]] = {}
+
+
+def _obter_refs(driver: Driver, database: str) -> dict[str, list[str]]:
+    """Carrega 1 unica vez por database as chaves quase estaticas para sortear em Python."""
+    if database in _REFS_CACHE:
+        return _REFS_CACHE[database]
+    with _REFS_LOCK:
+        if database in _REFS_CACHE:
+            return _REFS_CACHE[database]
+        with driver.session(database=database) as s:
+            rec = s.run(
+                """
+                CALL () {
+                    MATCH (:FuncionarioAtivO)-[:IS_FUNCIONARIO_ATIVO]->(f:Funcionario)
+                    MATCH (c:Cargo)-[:CARGO_ATIVO]->(f)
+                    WHERE coalesce(f.PermissaoPDV, c.PermissaoPDV, false) = true
+                    RETURN collect(DISTINCT f.Matricula) AS ops
+                }
+                CALL () {
+                    MATCH (:CaixaAtivO)-[:IS_CAIXA_ATIVO]->(cx:Caixa)
+                    RETURN collect(DISTINCT cx.CaixaID) AS caixas
+                }
+                CALL () {
+                    MATCH (:FormaPagamentoS)-[:TEM_FORMA_PAGAMENTO]->(pg:FormaPagamento)
+                    RETURN collect(DISTINCT pg.NomeFormaPagamento) AS pagamentos
+                }
+                CALL () {
+                    MATCH (:ClienteS)-[:TEM_CLIENTE]->(cli:Cliente)
+                    RETURN collect(DISTINCT cli.ClienteID) AS clientes
+                }
+                RETURN ops, caixas, pagamentos, clientes
+                """
+            ).single()
+        refs = {
+            "ops": (rec["ops"] if rec and rec["ops"] else ["OP-001", "OP-002", "OP-003"]),
+            "caixas": (rec["caixas"] if rec and rec["caixas"] else ["CX-01"]),
+            "pagamentos": (rec["pagamentos"] if rec and rec["pagamentos"] else ["PIX"]),
+            "clientes": (rec["clientes"] if rec and rec["clientes"] else ["CLI-000"]),
+        }
+        _REFS_CACHE[database] = refs
+        return refs
 
 
 @dataclass
@@ -101,99 +147,113 @@ def execute_with_retry(
 # ---------------------------------------------------------------------------
 
 def step_pdv_venda(driver: Driver, stats: RunStats, database: str):
+    refs = _obter_refs(driver, database)
     cupom = f"CPST{uuid.uuid4().hex[:5].upper()}"
     venda_id = f"VND-ST-{uuid.uuid4().hex[:6].upper()}"
     qtd_pedida = random.randint(1, 3)
+    mat_op = random.choice(refs["ops"])
+    caixa_id = random.choice(refs["caixas"])
+    forma_pg = random.choice(refs["pagamentos"])
+    cli_id = random.choice(refs["clientes"])
 
     def _work(tx):
-        # Escolhe 1 produto disponivel + lote FEFO, trava NivelEstoque e Lote e re-checa sob lock!
         rec = tx.run(
             """
-            MATCH (p:Produto)-[:TEM_NIVEL_ESTOQUE]->(ne:NivelEstoque)
-            MATCH (p)-[:TEM_NIVEL_REPOSICAO]->(nr:NivelReposicao)
-            WHERE NOT (:ProdutoDescontinuadO)-[:IS_PRODUTO_DESCONTINUADO]->(p)
+            // 1. Sai direto dos estados vendaveis + isotopos em 1 unico MATCH composto
+            MATCH (st_p)-[:IS_PRODUTO_DISPONIVEL|IS_PRODUTO_ESTOQUE_BAIXO]->(p:Produto),
+                  (nr:NivelReposicao)<-[:TEM_NIVEL_REPOSICAO]-(p)-[:TEM_NIVEL_ESTOQUE]->(ne:NivelEstoque)
+            WHERE (st_p:ProdutoDisponiveL OR st_p:ProdutoEstoqueBaixO)
               AND ne.Quantidade >= $qtd
             WITH p, ne, nr ORDER BY rand() LIMIT 1
-            OPTIONAL MATCH (p)-[:TEM_LOTE]->(l:Lote)
-            WHERE l.StatusLote IN ['Ativo', 'EmPromocao'] AND l.QuantidadeLote >= $qtd
-            WITH p, ne, nr, l ORDER BY l.DataValidade ASC, l.DataEntrada ASC
-            WITH p, ne, nr, head(collect(l)) AS lote
-            WHERE lote IS NOT NULL
+            // 2. Escolhe 1 lote FEFO elegivel via colecao de estado (sem collect nem StatusLote)
+            CALL (p) {
+                MATCH (p)-[:TEM_LOTE]->(l:Lote)<-[:IS_LOTE_ATIVO|IS_LOTE_EM_PROMOCAO]-(st_l)
+                WHERE (st_l:LoteAtivO OR st_l:LoteEmPromocaO) AND l.QuantidadeLote >= $qtd
+                RETURN l AS lote
+                ORDER BY l.DataValidade ASC, l.DataEntrada ASC
+                LIMIT 1
+            }
             CALL apoc.lock.nodes([ne, lote])
-            // Re-check obrigatorio sob lock (evita estoque/lote negativo sob concorrencia)
+            // Re-check obrigatorio sob lock via colecoes de estado
             WITH p, ne, nr, lote
-            WHERE ne.Quantidade >= $qtd AND lote.QuantidadeLote >= $qtd
-              AND lote.StatusLote IN ['Ativo', 'EmPromocao']
-            MATCH (:FuncionarioAtivO)-[:IS_FUNCIONARIO_ATIVO]->(f:Funcionario)
-            WHERE f.Matricula IN ['OP-001', 'OP-002', 'OP-003']
-            WITH p, ne, nr, lote, f ORDER BY rand() LIMIT 1
-            MATCH (:CaixaAtivO)-[:IS_CAIXA_ATIVO]->(cx:Caixa)
-            WITH p, ne, nr, lote, f, cx ORDER BY rand() LIMIT 1
-            MATCH (:FormaPagamentoS)-[:TEM_FORMA_PAGAMENTO]->(pg:FormaPagamento)
-            WITH p, ne, nr, lote, f, cx, pg ORDER BY rand() LIMIT 1
-            MATCH (:ClienteS)-[:TEM_CLIENTE]->(cli:Cliente)
-            WITH p, ne, nr, lote, f, cx, pg, cli ORDER BY rand() LIMIT 1
-            MATCH (vndc:VendaConcluidA {Status: 'Concluida'})
-            MATCH (le:LoteEsgotadO {Status: 'Esgotado'})
+            WHERE ne.Quantidade >= $qtd
+              AND lote.QuantidadeLote >= $qtd
+              AND EXISTS { (:LoteAtivO|LoteEmPromocaO)-[:IS_LOTE_ATIVO|IS_LOTE_EM_PROMOCAO]->(lote) }
+            // 3. Lookup O(1) por chave primaria (IS KEY) sorteada em Python + promocao ativa
+            MATCH (f:Funcionario {Matricula: $mat_op}),
+                  (cx:Caixa {CaixaID: $caixa_id}),
+                  (pg:FormaPagamento {NomeFormaPagamento: $forma_pg}),
+                  (cli:Cliente {ClienteID: $cli_id}),
+                  (vndc:VendaConcluidA {Status: 'Concluida'})
             OPTIONAL MATCH (lote)-[:TEVE_PROMOCAO]->(pr:PromocaoLote {Ativa: true})
-            WITH p, ne, nr, lote, f, cx, pg, cli, vndc, le, pr,
+            WITH p, ne, nr, lote, f, cx, pg, cli, vndc, pr,
                  toFloat(coalesce(pr.PrecoPromocional, lote.PrecoVenda, p.PrecoUnitario)) AS preco_prat,
                  (pr IS NOT NULL) AS em_promo
-            WITH p, ne, nr, lote, f, cx, pg, cli, vndc, le, pr, preco_prat, em_promo,
+            WITH p, ne, nr, lote, f, cx, pg, cli, vndc, pr, preco_prat, em_promo,
                  round(preco_prat * $qtd * 100.0) / 100.0 AS total
             CREATE (v:Venda {
                 VendaID: $vid, Cupom: $cupom, DataHora: datetime(), Total: toFloat(total)
             })
-            CREATE (v)-[:REALIZADA_POR {DataHora: datetime()}]->(f)
-            CREATE (v)-[:NO_CAIXA]->(cx)
-            CREATE (v)-[:PAGO_COM {Valor: toFloat(total)}]->(pg)
-            CREATE (v)-[:VENDA_PARA_CLIENTE]->(cli)
-            CREATE (vndc)-[:IS_VENDA_CONCLUIDA {DataHora: datetime()}]->(v)
-            CREATE (v)-[:CONTEM_ITEM {
-                ItemSeq: 1, Quantidade: toInteger($qtd), PrecoUnitario: preco_prat,
-                Desconto: 0.0, Subtotal: toFloat(total)
-            }]->(p)
-            CREATE (v)-[:BAIXOU_DO_LOTE {
-                Quantidade: toInteger($qtd), PrecoVendaPraticado: preco_prat, EmPromocao: em_promo
-            }]->(lote)
+            CREATE (v)-[:REALIZADA_POR {DataHora: datetime()}]->(f),
+                   (v)-[:NO_CAIXA]->(cx),
+                   (v)-[:PAGO_COM {Valor: toFloat(total)}]->(pg),
+                   (v)-[:VENDA_PARA_CLIENTE]->(cli),
+                   (vndc)-[:IS_VENDA_CONCLUIDA {DataHora: datetime()}]->(v),
+                   (v)-[:CONTEM_ITEM {
+                       ItemSeq: 1, Quantidade: toInteger($qtd), PrecoUnitario: preco_prat,
+                       Desconto: 0.0, Subtotal: toFloat(total)
+                   }]->(p),
+                   (v)-[:BAIXOU_DO_LOTE {
+                       Quantidade: toInteger($qtd), PrecoVendaPraticado: preco_prat, EmPromocao: em_promo
+                   }]->(lote)
             SET ne.Quantidade = ne.Quantidade - toInteger($qtd),
                 ne.UltimaAtualizacao = datetime(),
                 lote.QuantidadeLote = lote.QuantidadeLote - toInteger($qtd)
-            WITH p, ne, nr, lote, le, pr, v, total
-            FOREACH (_ IN CASE WHEN lote.QuantidadeLote = 0 THEN [1] ELSE [] END |
+            // 4. Transicao condicional de estado do Lote (so roda quando zera!)
+            CALL (lote, pr) {
+                WITH lote, pr WHERE lote.QuantidadeLote = 0
                 SET lote.StatusLote = 'Esgotado', lote.DataEsgotamento = datetime()
-            )
-            FOREACH (_ IN CASE WHEN lote.QuantidadeLote = 0 AND pr IS NOT NULL THEN [1] ELSE [] END |
-                SET pr.DataFim = datetime(), pr.Ativa = false
-            )
-            WITH p, ne, nr, lote, le, v, total
-            OPTIONAL MATCH (st_l)-[rl:IS_LOTE_ATIVO|IS_LOTE_EM_PROMOCAO|IS_LOTE_ESGOTADO|IS_LOTE_VENCIDO]->(lote)
-            WHERE lote.QuantidadeLote = 0
-            DELETE rl
-            FOREACH (_ IN CASE WHEN lote.QuantidadeLote = 0 THEN [1] ELSE [] END |
+                FOREACH (_ IN CASE WHEN pr IS NOT NULL THEN [1] ELSE [] END |
+                    SET pr.DataFim = datetime(), pr.Ativa = false
+                )
+                WITH lote
+                MATCH (le:LoteEsgotadO {Status: 'Esgotado'})
+                OPTIONAL MATCH (st_old)-[rl:IS_LOTE_ATIVO|IS_LOTE_EM_PROMOCAO|IS_LOTE_ESGOTADO|IS_LOTE_VENCIDO]->(lote)
+                DELETE rl
                 CREATE (le)-[:IS_LOTE_ESGOTADO {Desde: datetime()}]->(lote)
-            )
-            WITH p, ne, nr, v, total
-            OPTIONAL MATCH (st_p)-[rp:IS_PRODUTO_DISPONIVEL|IS_PRODUTO_ESTOQUE_BAIXO|IS_PRODUTO_ESGOTADO]->(p)
-            DELETE rp
-            WITH p, ne, nr, v, total
-            MATCH (pdisp:ProdutoDisponiveL {Status: 'Disponivel'}),
-                  (pbaix:ProdutoEstoqueBaixO {Status: 'EstoqueBaixo'}),
-                  (pesg:ProdutoEsgotadO {Status: 'Esgotado'})
-            FOREACH (_ IN CASE WHEN ne.Quantidade <= 0 THEN [1] ELSE [] END |
-                CREATE (pesg)-[:IS_PRODUTO_ESGOTADO {Desde: datetime()}]->(p)
-            )
-            FOREACH (_ IN CASE WHEN ne.Quantidade > 0 AND ne.Quantidade <= nr.EstoqueMinimo THEN [1] ELSE [] END |
-                CREATE (pbaix)-[:IS_PRODUTO_ESTOQUE_BAIXO {Desde: datetime()}]->(p)
-            )
-            FOREACH (_ IN CASE WHEN ne.Quantidade > nr.EstoqueMinimo THEN [1] ELSE [] END |
-                CREATE (pdisp)-[:IS_PRODUTO_DISPONIVEL {Desde: datetime()}]->(p)
-            )
+            }
+            // 5. Transicao condicional de estado do Produto (so troca se o estado mudar!)
+            CALL (p, ne, nr) {
+                WITH p, ne, nr,
+                     CASE
+                         WHEN ne.Quantidade <= 0 THEN 'Esgotado'
+                         WHEN ne.Quantidade <= nr.EstoqueMinimo THEN 'EstoqueBaixo'
+                         ELSE 'Disponivel'
+                     END AS novo_st
+                MATCH (st_atual)-[rp:IS_PRODUTO_DISPONIVEL|IS_PRODUTO_ESTOQUE_BAIXO|IS_PRODUTO_ESGOTADO]->(p)
+                WHERE st_atual.Status <> novo_st
+                DELETE rp
+                WITH p, novo_st
+                MATCH (st_novo:ProdutoDisponiveL|ProdutoEstoqueBaixO|ProdutoEsgotadO {Status: novo_st})
+                FOREACH (_ IN CASE WHEN novo_st = 'Esgotado' THEN [1] ELSE [] END |
+                    CREATE (st_novo)-[:IS_PRODUTO_ESGOTADO {Desde: datetime()}]->(p)
+                )
+                FOREACH (_ IN CASE WHEN novo_st = 'EstoqueBaixo' THEN [1] ELSE [] END |
+                    CREATE (st_novo)-[:IS_PRODUTO_ESTOQUE_BAIXO {Desde: datetime()}]->(p)
+                )
+                FOREACH (_ IN CASE WHEN novo_st = 'Disponivel' THEN [1] ELSE [] END |
+                    CREATE (st_novo)-[:IS_PRODUTO_DISPONIVEL {Desde: datetime()}]->(p)
+                )
+            }
             RETURN v.Cupom AS cupom, p.NomeProduto AS prod, total AS total
             """,
             vid=venda_id,
             cupom=cupom,
             qtd=qtd_pedida,
+            mat_op=mat_op,
+            caixa_id=caixa_id,
+            forma_pg=forma_pg,
+            cli_id=cli_id,
         ).single()
         return dict(rec) if rec else None
 
@@ -221,23 +281,24 @@ def step_lote_promocao(driver: Driver, stats: RunStats, database: str):
                 WITH l ORDER BY rand() LIMIT 1
                 CALL apoc.lock.nodes([l])
                 WITH l
-                WHERE l.StatusLote = 'Ativo' AND l.QuantidadeLote > 0
+                WHERE l.QuantidadeLote > 0
+                  AND EXISTS { (:LoteAtivO)-[:IS_LOTE_ATIVO]->(l) }
                   AND NOT EXISTS { (l)-[:TEVE_PROMOCAO]->(:PromocaoLote {Ativa: true}) }
-                MATCH (lp:LoteEmPromocaO {Status: 'EmPromocao'})
-                OPTIONAL MATCH (st)-[r:IS_LOTE_ATIVO|IS_LOTE_EM_PROMOCAO|IS_LOTE_ESGOTADO|IS_LOTE_VENCIDO]->(l)
+                MATCH (la:LoteAtivO)-[r:IS_LOTE_ATIVO]->(l),
+                      (lp:LoteEmPromocaO {Status: 'EmPromocao'})
                 DELETE r
                 SET l.StatusLote = 'EmPromocao'
-                CREATE (lp)-[:IS_LOTE_EM_PROMOCAO {Desde: datetime()}]->(l)
-                CREATE (pr:PromocaoLote {
-                    PromocaoID: $pid,
-                    PrecoPromocional: round(coalesce(l.PrecoVenda, 10.0) * 0.85 * 100.0) / 100.0,
-                    PrecoAnterior: toFloat(coalesce(l.PrecoVenda, 10.0)),
-                    DataInicio: datetime(),
-                    DataFim: null,
-                    Motivo: 'Stress test giro FEFO',
-                    Ativa: true
-                })
-                CREATE (l)-[:TEVE_PROMOCAO]->(pr)
+                CREATE (lp)-[:IS_LOTE_EM_PROMOCAO {Desde: datetime()}]->(l),
+                       (pr:PromocaoLote {
+                           PromocaoID: $pid,
+                           PrecoPromocional: round(coalesce(l.PrecoVenda, 10.0) * 0.85 * 100.0) / 100.0,
+                           PrecoAnterior: toFloat(coalesce(l.PrecoVenda, 10.0)),
+                           DataInicio: datetime(),
+                           DataFim: null,
+                           Motivo: 'Stress test giro FEFO',
+                           Ativa: true
+                       }),
+                       (l)-[:TEVE_PROMOCAO]->(pr)
                 RETURN l.NumeroLote AS lote, pr.PromocaoID AS pid
                 """,
                 pid=promo_id,
@@ -251,16 +312,16 @@ def step_lote_promocao(driver: Driver, stats: RunStats, database: str):
             CALL apoc.lock.nodes([l, pr])
             WITH l, pr
             WHERE pr.Ativa = true
-            MATCH (la:LoteAtivO {Status: 'Ativo'}), (le:LoteEsgotadO {Status: 'Esgotado'})
+            MATCH (st_l)-[r:IS_LOTE_ATIVO|IS_LOTE_EM_PROMOCAO|IS_LOTE_ESGOTADO|IS_LOTE_VENCIDO]->(l),
+                  (la:LoteAtivO {Status: 'Ativo'}),
+                  (le:LoteEsgotadO {Status: 'Esgotado'})
+            DELETE r
             SET pr.DataFim = datetime(), pr.Ativa = false,
                 l.StatusLote = CASE WHEN l.QuantidadeLote <= 0 THEN 'Esgotado' ELSE 'Ativo' END
-            WITH l, pr, la, le
-            OPTIONAL MATCH (st)-[r:IS_LOTE_ATIVO|IS_LOTE_EM_PROMOCAO|IS_LOTE_ESGOTADO|IS_LOTE_VENCIDO]->(l)
-            DELETE r
-            FOREACH (_ IN CASE WHEN l.StatusLote = 'Ativo' THEN [1] ELSE [] END |
+            FOREACH (_ IN CASE WHEN l.QuantidadeLote > 0 THEN [1] ELSE [] END |
                 CREATE (la)-[:IS_LOTE_ATIVO {Desde: datetime()}]->(l)
             )
-            FOREACH (_ IN CASE WHEN l.StatusLote = 'Esgotado' THEN [1] ELSE [] END |
+            FOREACH (_ IN CASE WHEN l.QuantidadeLote <= 0 THEN [1] ELSE [] END |
                 CREATE (le)-[:IS_LOTE_ESGOTADO {Desde: datetime()}]->(l)
             )
             RETURN l.NumeroLote AS lote, pr.PromocaoID AS pid
@@ -286,23 +347,23 @@ def step_po_criacao(driver: Driver, stats: RunStats, database: str):
     def _work(tx):
         rec = tx.run(
             """
-            MATCH (:FornecedorAtivO)-[:IS_FORNECEDOR_ATIVO]->(forn:Fornecedor)-[:FORNECE_PRODUTO]->(p:Produto)
-            MATCH (p)-[:TEM_NIVEL_ESTOQUE]->(ne:NivelEstoque)
-            MATCH (p)-[:TEM_NIVEL_REPOSICAO]->(nr:NivelReposicao)
-            MATCH (p)-[:TEM_NIVEL_PEDIDO]->(np:NivelPedido)
-            WHERE NOT (:ProdutoDescontinuadO)-[:IS_PRODUTO_DESCONTINUADO]->(p)
+            // 1 unico MATCH composto: fornecedor ativo -> produto nao descontinuado + 3 isotopos
+            MATCH (:FornecedorAtivO)-[:IS_FORNECEDOR_ATIVO]->(forn:Fornecedor)-[:FORNECE_PRODUTO]->(p:Produto),
+                  (ne:NivelEstoque)<-[:TEM_NIVEL_ESTOQUE]-(p)-[:TEM_NIVEL_REPOSICAO]->(nr:NivelReposicao),
+                  (p)-[:TEM_NIVEL_PEDIDO]->(np:NivelPedido)
+            WHERE NOT EXISTS { (:ProdutoDescontinuadO)-[:IS_PRODUTO_DESCONTINUADO]->(p) }
               AND (ne.Quantidade + np.QuantidadeEmPedido) <= nr.EstoqueMinimo
             WITH forn, collect({p: p, ne: ne, nr: nr, np: np}) AS candidatos
             WITH forn, candidatos ORDER BY rand() LIMIT 1
             CALL apoc.lock.nodes([forn])
-            // Evita criar PO duplicado para o mesmo fornecedor se ja houver um em NewPoS/PriorityPoS/ApprovedPoS
             WITH forn, candidatos
             WHERE NOT EXISTS {
-                MATCH (st)-[]->(po_ab:PedidoCompra)-[:PO_PARA_FORNECEDOR]->(forn)
-                WHERE st:NewPoS OR st:PriorityPoS OR st:ApprovedPoS
+                MATCH (st)-[:IS_NEW_PO_STATE|IS_PRIORITY_PO_STATE|IS_APPROVED_PO_STATE]->(po_ab:PedidoCompra)-[:PO_PARA_FORNECEDOR]->(forn)
             }
-            MATCH (criador:Funcionario {Matricula: 'ACO-001'})
-            MATCH (npo:NewPoS {Name: 'NewPoS'}), (ppo:PriorityPoS {Name: 'PriorityPoS'})
+            // 1 unico MATCH para atores/colecoes por chave primaria
+            MATCH (criador:Funcionario {Matricula: 'ACO-001'}),
+                  (npo:NewPoS {Name: 'NewPoS'}),
+                  (ppo:PriorityPoS {Name: 'PriorityPoS'})
             OPTIONAL MATCH (trp:Transportadora {TransportadoraID: 'TRP-01'})
             WITH forn, candidatos[0..5] AS itens, criador, npo, ppo, trp
             WITH forn, itens, criador, npo, ppo, trp,
@@ -318,8 +379,8 @@ def step_po_criacao(driver: Driver, stats: RunStats, database: str):
                 Origem: 'stress',
                 Justificativa: CASE WHEN $prio THEN 'PRIORITY: Reposicao automatica stress' ELSE 'Reposicao consolidada stress' END
             })
-            CREATE (po)-[:PO_CRIADO_POR {DataHora: datetime(), Origem: 'stress', Justificativa: po.Justificativa}]->(criador)
-            CREATE (po)-[:PO_PARA_FORNECEDOR]->(forn)
+            CREATE (po)-[:PO_CRIADO_POR {DataHora: datetime(), Origem: 'stress', Justificativa: po.Justificativa}]->(criador),
+                   (po)-[:PO_PARA_FORNECEDOR]->(forn)
             FOREACH (_ IN CASE WHEN trp IS NOT NULL THEN [1] ELSE [] END | CREATE (po)-[:PO_TRANSPORTADORA]->(trp))
             FOREACH (_ IN CASE WHEN $prio THEN [1] ELSE [] END | CREATE (ppo)-[:IS_PRIORITY_PO_STATE {DataHora: datetime()}]->(po))
             FOREACH (_ IN CASE WHEN NOT $prio THEN [1] ELSE [] END | CREATE (npo)-[:IS_NEW_PO_STATE {DataHora: datetime()}]->(po))
@@ -372,18 +433,18 @@ def step_po_aprovacao(driver: Driver, stats: RunStats, database: str):
                 WITH old
                 WHERE EXISTS { (:RejectedPoS)-[:IS_REJECTED_PO_STATE]->(old) }
                   AND NOT EXISTS { (:PedidoCompra)-[:HAS_PREVIOUS_PO]->(old) }
-                MATCH (old)-[:PO_PARA_FORNECEDOR]->(forn:Fornecedor)
-                MATCH (criador:Funcionario {Matricula: 'ACO-001'})
-                MATCH (npo:NewPoS {Name: 'NewPoS'})
+                MATCH (old)-[:PO_PARA_FORNECEDOR]->(forn:Fornecedor),
+                      (criador:Funcionario {Matricula: 'ACO-001'}),
+                      (npo:NewPoS {Name: 'NewPoS'})
                 CREATE (novo:PedidoCompra {
                     PONumber: $novo_po, DataCriacao: datetime(),
                     ValorTotal: old.ValorTotal, Origem: 'stress',
                     Justificativa: 'Resubmissao automatica stress de ' + old.PONumber
                 })
-                CREATE (novo)-[:PO_CRIADO_POR {DataHora: datetime(), Origem: 'stress', Justificativa: novo.Justificativa}]->(criador)
-                CREATE (novo)-[:PO_PARA_FORNECEDOR]->(forn)
-                CREATE (npo)-[:IS_NEW_PO_STATE {DataHora: datetime()}]->(novo)
-                CREATE (novo)-[:HAS_PREVIOUS_PO {DataHora: datetime(), Origem: 'stress', Justificativa: novo.Justificativa}]->(old)
+                CREATE (novo)-[:PO_CRIADO_POR {DataHora: datetime(), Origem: 'stress', Justificativa: novo.Justificativa}]->(criador),
+                       (novo)-[:PO_PARA_FORNECEDOR]->(forn),
+                       (npo)-[:IS_NEW_PO_STATE {DataHora: datetime()}]->(novo),
+                       (novo)-[:HAS_PREVIOUS_PO {DataHora: datetime(), Origem: 'stress', Justificativa: novo.Justificativa}]->(old)
                 WITH novo, old
                 MATCH (old)-[it:TEM_ITEM_PO]->(p:Produto)
                 CREATE (novo)-[:TEM_ITEM_PO {
@@ -398,61 +459,59 @@ def step_po_aprovacao(driver: Driver, stats: RunStats, database: str):
             if rec:
                 return dict(rec)
 
-        # Le faixas direto dos nos (:Cargo) (Regras como Dados)
+        # Le faixas L1/L2 em 1 unico MATCH de (:Cargo) (Regras como Dados) + PriorityPoS tem prioridade na fila
         rec = tx.run(
             """
-            MATCH (c1:Cargo {NivelAprovacao: 'L1'}) WITH max(c1.LimiteAprovacao) AS l1_lim
-            MATCH (c2:Cargo {NivelAprovacao: 'L2'}) WITH l1_lim, max(c2.LimiteAprovacao) AS l2_lim
+            MATCH (c:Cargo)
+            WHERE c.NivelAprovacao IN ['L1', 'L2']
+            WITH max(CASE WHEN c.NivelAprovacao = 'L1' THEN c.LimiteAprovacao END) AS l1_lim,
+                 max(CASE WHEN c.NivelAprovacao = 'L2' THEN c.LimiteAprovacao END) AS l2_lim
             MATCH (st)-[r_st:IS_NEW_PO_STATE|IS_PRIORITY_PO_STATE]->(po:PedidoCompra)
-            WITH l1_lim, l2_lim, st, po ORDER BY rand() LIMIT 1
+            WITH l1_lim, l2_lim, po ORDER BY CASE WHEN st:PriorityPoS THEN 0 ELSE 1 END, rand() LIMIT 1
             CALL apoc.lock.nodes([po])
             WITH l1_lim, l2_lim, po
-            MATCH (st)-[r_st:IS_NEW_PO_STATE|IS_PRIORITY_PO_STATE]->(po)
-            WITH l1_lim, l2_lim, po, st, r_st,
+            MATCH (st)-[r_st:IS_NEW_PO_STATE|IS_PRIORITY_PO_STATE]->(po),
+                  (apo:ApprovedPoS {Name: 'ApprovedPoS'}),
+                  (rpo:RejectedPoS {Name: 'RejectedPoS'}),
+                  (f1:Funcionario {Matricula: 'SUP-001'}),
+                  (f2:Funcionario {Matricula: 'COM-001'}),
+                  (f3:Funcionario {Matricula: 'GER-001'})
+            WITH l1_lim, l2_lim, po, r_st, apo, rpo, f1, f2, f3,
                  head(labels(st)) AS estado,
                  EXISTS { (po)-[:HAS_L1_PO_APPROVAL]->(:Funcionario) } AS tem_l1,
                  EXISTS { (po)-[:HAS_L2_PO_APPROVAL]->(:Funcionario) } AS tem_l2
-            MATCH (apo:ApprovedPoS {Name: 'ApprovedPoS'}), (rpo:RejectedPoS {Name: 'RejectedPoS'})
-            MATCH (f1:Funcionario {Matricula: 'SUP-001'}),
-                  (f2:Funcionario {Matricula: 'COM-001'}),
-                  (f3:Funcionario {Matricula: 'GER-001'})
-            // 10% chance de rejeitar em L1 para exercitar o fluxo de resubmissao
             WITH l1_lim, l2_lim, po, r_st, estado, tem_l1, tem_l2, apo, rpo, f1, f2, f3,
                  ($rejeitar AND estado = 'NewPoS' AND NOT tem_l1) AS vai_rejeitar
             FOREACH (_ IN CASE WHEN vai_rejeitar THEN [1] ELSE [] END |
                 DELETE r_st
-                CREATE (rpo)-[:IS_REJECTED_PO_STATE {DataHora: datetime()}]->(po)
-                CREATE (po)-[:HAS_L1_PO_REJECTION {DataHora: datetime(), Comentario: 'Rejeicao simulada stress', Origem: 'stress'}]->(f1)
+                CREATE (rpo)-[:IS_REJECTED_PO_STATE {DataHora: datetime()}]->(po),
+                       (po)-[:HAS_L1_PO_REJECTION {DataHora: datetime(), Comentario: 'Rejeicao simulada stress', Origem: 'stress'}]->(f1)
             )
-            // PriorityPoS -> L3 direto
             FOREACH (_ IN CASE WHEN NOT vai_rejeitar AND estado = 'PriorityPoS' THEN [1] ELSE [] END |
                 DELETE r_st
-                CREATE (apo)-[:IS_APPROVED_PO_STATE {DataHora: datetime()}]->(po)
-                CREATE (po)-[:HAS_L3_PO_APPROVAL {DataHora: datetime(), Comentario: 'Priority L3 stress', Origem: 'stress'}]->(f3)
+                CREATE (apo)-[:IS_APPROVED_PO_STATE {DataHora: datetime()}]->(po),
+                       (po)-[:HAS_L3_PO_APPROVAL {DataHora: datetime(), Comentario: 'Priority L3 stress', Origem: 'stress'}]->(f3)
             )
-            // NewPoS -> L1 (aprova direto se <= L1, senao passthrough)
             FOREACH (_ IN CASE WHEN NOT vai_rejeitar AND estado = 'NewPoS' AND NOT tem_l1 AND po.ValorTotal <= l1_lim THEN [1] ELSE [] END |
                 DELETE r_st
-                CREATE (apo)-[:IS_APPROVED_PO_STATE {DataHora: datetime()}]->(po)
-                CREATE (po)-[:HAS_L1_PO_APPROVAL {DataHora: datetime(), Comentario: 'L1 direto stress', Origem: 'stress'}]->(f1)
+                CREATE (apo)-[:IS_APPROVED_PO_STATE {DataHora: datetime()}]->(po),
+                       (po)-[:HAS_L1_PO_APPROVAL {DataHora: datetime(), Comentario: 'L1 direto stress', Origem: 'stress'}]->(f1)
             )
             FOREACH (_ IN CASE WHEN NOT vai_rejeitar AND estado = 'NewPoS' AND NOT tem_l1 AND po.ValorTotal > l1_lim THEN [1] ELSE [] END |
                 CREATE (po)-[:HAS_L1_PO_APPROVAL {DataHora: datetime(), Comentario: 'L1 passthrough stress', Origem: 'stress'}]->(f1)
             )
-            // NewPoS -> L2 (aprova se <= L2, senao passthrough)
             FOREACH (_ IN CASE WHEN NOT vai_rejeitar AND estado = 'NewPoS' AND tem_l1 AND NOT tem_l2 AND po.ValorTotal <= l2_lim THEN [1] ELSE [] END |
                 DELETE r_st
-                CREATE (apo)-[:IS_APPROVED_PO_STATE {DataHora: datetime()}]->(po)
-                CREATE (po)-[:HAS_L2_PO_APPROVAL {DataHora: datetime(), Comentario: 'L2 final stress', Origem: 'stress'}]->(f2)
+                CREATE (apo)-[:IS_APPROVED_PO_STATE {DataHora: datetime()}]->(po),
+                       (po)-[:HAS_L2_PO_APPROVAL {DataHora: datetime(), Comentario: 'L2 final stress', Origem: 'stress'}]->(f2)
             )
             FOREACH (_ IN CASE WHEN NOT vai_rejeitar AND estado = 'NewPoS' AND tem_l1 AND NOT tem_l2 AND po.ValorTotal > l2_lim THEN [1] ELSE [] END |
                 CREATE (po)-[:HAS_L2_PO_APPROVAL {DataHora: datetime(), Comentario: 'L2 passthrough stress', Origem: 'stress'}]->(f2)
             )
-            // NewPoS -> L3 final
             FOREACH (_ IN CASE WHEN NOT vai_rejeitar AND estado = 'NewPoS' AND tem_l1 AND tem_l2 THEN [1] ELSE [] END |
                 DELETE r_st
-                CREATE (apo)-[:IS_APPROVED_PO_STATE {DataHora: datetime()}]->(po)
-                CREATE (po)-[:HAS_L3_PO_APPROVAL {DataHora: datetime(), Comentario: 'L3 final stress', Origem: 'stress'}]->(f3)
+                CREATE (apo)-[:IS_APPROVED_PO_STATE {DataHora: datetime()}]->(po),
+                       (po)-[:HAS_L3_PO_APPROVAL {DataHora: datetime(), Comentario: 'L3 final stress', Origem: 'stress'}]->(f3)
             )
             RETURN po.PONumber AS po
             """,
@@ -468,7 +527,7 @@ def step_po_aprovacao(driver: Driver, stats: RunStats, database: str):
 
 
 # ---------------------------------------------------------------------------
-# LOOP 5: comprador-recebimento (BUY-001 submete + REC-001 recebe criando Lote)
+# LOOP 5: comprador-recebimento (COM-001 submete + REC-001 recebe criando Lote)
 # ---------------------------------------------------------------------------
 
 def step_comprador_recebimento(driver: Driver, stats: RunStats, database: str):
@@ -485,14 +544,13 @@ def step_comprador_recebimento(driver: Driver, stats: RunStats, database: str):
             WITH po
             WHERE EXISTS { (:SubmittedPoS)-[:IS_SUBMITTED_PO_STATE]->(po) }
               AND NOT EXISTS { (po)-[:HAS_WAREHOUSE_DELIVERY]->(:Funcionario) }
-            MATCH (f:Funcionario {Matricula: 'REC-001'})
-            MATCH (la:LoteAtivO {Status: 'Ativo'})
+            MATCH (f:Funcionario {Matricula: 'REC-001'}),
+                  (la:LoteAtivO {Status: 'Ativo'})
             CREATE (po)-[:HAS_WAREHOUSE_DELIVERY {DataHora: datetime(), Comentario: 'Entrega stress', Origem: 'stress'}]->(f)
             WITH po, la, f
-            MATCH (po)-[it:TEM_ITEM_PO]->(p:Produto)
-            MATCH (p)-[:TEM_NIVEL_ESTOQUE]->(ne:NivelEstoque)
-            MATCH (p)-[:TEM_NIVEL_PEDIDO]->(np:NivelPedido)
-            MATCH (p)-[:TEM_NIVEL_REPOSICAO]->(nr:NivelReposicao)
+            MATCH (po)-[it:TEM_ITEM_PO]->(p:Produto),
+                  (ne:NivelEstoque)<-[:TEM_NIVEL_ESTOQUE]-(p)-[:TEM_NIVEL_PEDIDO]->(np:NivelPedido),
+                  (p)-[:TEM_NIVEL_REPOSICAO]->(nr:NivelReposicao)
             CALL apoc.lock.nodes([ne, np])
             SET ne.Quantidade = ne.Quantidade + it.QuantidadePedida,
                 ne.UltimaAtualizacao = datetime(),
@@ -512,21 +570,28 @@ def step_comprador_recebimento(driver: Driver, stats: RunStats, database: str):
                 PrecoVenda: toFloat(p.PrecoUnitario),
                 StatusLote: 'Ativo'
             })
-            CREATE (p)-[:TEM_LOTE]->(l)
-            CREATE (po)-[:GEROU_LOTE]->(l)
-            CREATE (la)-[:IS_LOTE_ATIVO {Desde: datetime()}]->(l)
-            CREATE (l)-[:LOTE_CADASTRADO_POR {DataHora: datetime()}]->(f)
-            WITH po, p, ne, nr
-            WHERE NOT (:ProdutoDescontinuadO)-[:IS_PRODUTO_DESCONTINUADO]->(p)
-            OPTIONAL MATCH (st_old)-[r_old:IS_PRODUTO_DISPONIVEL|IS_PRODUTO_ESTOQUE_BAIXO|IS_PRODUTO_ESGOTADO]->(p)
-            DELETE r_old
-            WITH po, p, ne, nr
-            MATCH (pdisp:ProdutoDisponiveL {Status: 'Disponivel'}),
-                  (pbaix:ProdutoEstoqueBaixO {Status: 'EstoqueBaixo'}),
-                  (pesg:ProdutoEsgotadO {Status: 'Esgotado'})
-            FOREACH (_ IN CASE WHEN ne.Quantidade <= 0 THEN [1] ELSE [] END | CREATE (pesg)-[:IS_PRODUTO_ESGOTADO {Desde: datetime()}]->(p))
-            FOREACH (_ IN CASE WHEN ne.Quantidade > 0 AND ne.Quantidade <= nr.EstoqueMinimo THEN [1] ELSE [] END | CREATE (pbaix)-[:IS_PRODUTO_ESTOQUE_BAIXO {Desde: datetime()}]->(p))
-            FOREACH (_ IN CASE WHEN ne.Quantidade > nr.EstoqueMinimo THEN [1] ELSE [] END | CREATE (pdisp)-[:IS_PRODUTO_DISPONIVEL {Desde: datetime()}]->(p))
+            CREATE (p)-[:TEM_LOTE]->(l),
+                   (po)-[:GEROU_LOTE]->(l),
+                   (la)-[:IS_LOTE_ATIVO {Desde: datetime()}]->(l),
+                   (l)-[:LOTE_CADASTRADO_POR {DataHora: datetime()}]->(f)
+            // Troca de estado do produto somente se nao descontinuado e se mudou de estado
+            CALL (p, ne, nr) {
+                WITH p, ne, nr,
+                     CASE
+                         WHEN ne.Quantidade <= 0 THEN 'Esgotado'
+                         WHEN ne.Quantidade <= nr.EstoqueMinimo THEN 'EstoqueBaixo'
+                         ELSE 'Disponivel'
+                     END AS novo_st
+                WHERE NOT EXISTS { (:ProdutoDescontinuadO)-[:IS_PRODUTO_DESCONTINUADO]->(p) }
+                MATCH (st_old)-[r_old:IS_PRODUTO_DISPONIVEL|IS_PRODUTO_ESTOQUE_BAIXO|IS_PRODUTO_ESGOTADO]->(p)
+                WHERE st_old.Status <> novo_st
+                DELETE r_old
+                WITH p, novo_st
+                MATCH (st_novo:ProdutoDisponiveL|ProdutoEstoqueBaixO|ProdutoEsgotadO {Status: novo_st})
+                FOREACH (_ IN CASE WHEN novo_st = 'Esgotado' THEN [1] ELSE [] END | CREATE (st_novo)-[:IS_PRODUTO_ESGOTADO {Desde: datetime()}]->(p))
+                FOREACH (_ IN CASE WHEN novo_st = 'EstoqueBaixo' THEN [1] ELSE [] END | CREATE (st_novo)-[:IS_PRODUTO_ESTOQUE_BAIXO {Desde: datetime()}]->(p))
+                FOREACH (_ IN CASE WHEN novo_st = 'Disponivel' THEN [1] ELSE [] END | CREATE (st_novo)-[:IS_PRODUTO_DISPONIVEL {Desde: datetime()}]->(p))
+            }
             RETURN DISTINCT po.PONumber AS po, 'recebido' AS acao
             """,
             val_padrao=val_padrao,
@@ -541,12 +606,12 @@ def step_comprador_recebimento(driver: Driver, stats: RunStats, database: str):
             WITH po ORDER BY rand() LIMIT 1
             CALL apoc.lock.nodes([po])
             WITH po
-            MATCH (apo:ApprovedPoS)-[r:IS_APPROVED_PO_STATE]->(po)
-            MATCH (spo:SubmittedPoS {Name: 'SubmittedPoS'})
-            MATCH (f:Funcionario {Matricula: 'COM-001'})
+            MATCH (apo:ApprovedPoS)-[r:IS_APPROVED_PO_STATE]->(po),
+                  (spo:SubmittedPoS {Name: 'SubmittedPoS'}),
+                  (f:Funcionario {Matricula: 'COM-001'})
             DELETE r
-            CREATE (spo)-[:IS_SUBMITTED_PO_STATE {DataHora: datetime()}]->(po)
-            CREATE (po)-[:HAS_BUYER_PO_APPROVAL {DataHora: datetime(), Comentario: 'Submetido stress', Origem: 'stress'}]->(f)
+            CREATE (spo)-[:IS_SUBMITTED_PO_STATE {DataHora: datetime()}]->(po),
+                   (po)-[:HAS_BUYER_PO_APPROVAL {DataHora: datetime(), Comentario: 'Submetido stress', Origem: 'stress'}]->(f)
             WITH po
             MATCH (po)-[it:TEM_ITEM_PO]->(p:Produto)-[:TEM_NIVEL_PEDIDO]->(np:NivelPedido)
             CALL apoc.lock.nodes([np])
@@ -577,13 +642,13 @@ def step_financeiro_pagamento(driver: Driver, stats: RunStats, database: str):
             WITH po ORDER BY rand() LIMIT 1
             CALL apoc.lock.nodes([po])
             WITH po
-            MATCH (spo:SubmittedPoS)-[r:IS_SUBMITTED_PO_STATE]->(po)
+            MATCH (spo:SubmittedPoS)-[r:IS_SUBMITTED_PO_STATE]->(po),
+                  (cpo:ClosedPoS {Name: 'ClosedPoS'}),
+                  (f:Funcionario {Matricula: 'FIN-001'})
             WHERE EXISTS { (po)-[:HAS_WAREHOUSE_DELIVERY]->(:Funcionario) }
-            MATCH (cpo:ClosedPoS {Name: 'ClosedPoS'})
-            MATCH (f:Funcionario {Matricula: 'FIN-001'})
             DELETE r
-            CREATE (cpo)-[:IS_CLOSED_PO_STATE {DataHora: datetime()}]->(po)
-            CREATE (po)-[:HAS_FINANCE_PAYMENT {DataHora: datetime(), Comentario: 'Pago stress', Origem: 'stress'}]->(f)
+            CREATE (cpo)-[:IS_CLOSED_PO_STATE {DataHora: datetime()}]->(po),
+                   (po)-[:HAS_FINANCE_PAYMENT {DataHora: datetime(), Comentario: 'Pago stress', Origem: 'stress'}]->(f)
             RETURN po.PONumber AS po
             """
         ).single()
@@ -635,11 +700,11 @@ def verificar_invariantes(driver: Driver, database: str) -> list[str]:
         ("Lote negativo (QuantidadeLote < 0)",
          "MATCH (l:Lote) WHERE l.QuantidadeLote < 0 RETURN count(l) AS c"),
         ("Produto com != 1 colecao de estado",
-         "MATCH (p:Produto) OPTIONAL MATCH (st)-[]->(p) WHERE st:ProdutoDisponiveL OR st:ProdutoEstoqueBaixO OR st:ProdutoEsgotadO OR st:ProdutoDescontinuadO WITH p, count(st) AS q WHERE q <> 1 RETURN count(p) AS c"),
+         "MATCH (p:Produto) OPTIONAL MATCH (st)-[:IS_PRODUTO_DISPONIVEL|IS_PRODUTO_ESTOQUE_BAIXO|IS_PRODUTO_ESGOTADO|IS_PRODUTO_DESCONTINUADO]->(p) WITH p, count(st) AS q WHERE q <> 1 RETURN count(p) AS c"),
         ("Lote com != 1 colecao de estado",
-         "MATCH (l:Lote) OPTIONAL MATCH (st)-[]->(l) WHERE st:LoteAtivO OR st:LoteEmPromocaO OR st:LoteEsgotadO OR st:LoteVencidO WITH l, count(st) AS q WHERE q <> 1 RETURN count(l) AS c"),
+         "MATCH (l:Lote) OPTIONAL MATCH (st)-[:IS_LOTE_ATIVO|IS_LOTE_EM_PROMOCAO|IS_LOTE_ESGOTADO|IS_LOTE_VENCIDO]->(l) WITH l, count(st) AS q WHERE q <> 1 RETURN count(l) AS c"),
         ("PO com != 1 colecao de estado",
-         "MATCH (po:PedidoCompra) OPTIONAL MATCH (st)-[]->(po) WHERE st:NewPoS OR st:PriorityPoS OR st:ApprovedPoS OR st:SubmittedPoS OR st:RejectedPoS OR st:CancelledPoS OR st:ClosedPoS WITH po, count(st) AS q WHERE q <> 1 RETURN count(po) AS c"),
+         "MATCH (po:PedidoCompra) OPTIONAL MATCH (st)-[:IS_NEW_PO_STATE|IS_PRIORITY_PO_STATE|IS_APPROVED_PO_STATE|IS_SUBMITTED_PO_STATE|IS_REJECTED_PO_STATE|IS_CANCELLED_PO_STATE|IS_CLOSED_PO_STATE]->(po) WITH po, count(st) AS q WHERE q <> 1 RETURN count(po) AS c"),
         ("PO pago sem entrega fisica (HAS_WAREHOUSE_DELIVERY)",
          "MATCH (po:PedidoCompra)-[:HAS_FINANCE_PAYMENT]->(:Funcionario) WHERE NOT EXISTS { (po)-[:HAS_WAREHOUSE_DELIVERY]->(:Funcionario) } RETURN count(po) AS c"),
         ("Lote com >1 promocao ativa simultanea",
