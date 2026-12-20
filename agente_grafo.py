@@ -36,7 +36,20 @@ from typing import Any
 ROOT = pathlib.Path(__file__).resolve().parent
 GRAPH_TYPE_PATH = ROOT / "schema" / "MercadoPLUS_GraphType_v1.cypher"
 SEMANTICS_PATH = ROOT / "kb" / "semantics.json"
+LEARNED_TEMPLATES_PATH = ROOT / "kb" / "learned_templates.json"
 ONTOLOGY_VERSION = "v1.5"
+
+_STOPWORDS_PT = {
+    "a", "o", "as", "os", "de", "da", "do", "das", "dos", "em", "na", "no", "nas", "nos",
+    "para", "por", "com", "sem", "e", "ou", "um", "uma", "uns", "umas", "que", "qual",
+    "quais", "quem", "me", "mostre", "mostrar", "liste", "listar", "diga", "fale", "sobre",
+    "favor", "hoje", "agora", "aqui", "sao", "esta", "estao", "tem", "temos", "ha", "existe",
+}
+
+
+def _tokens_significativos(texto: str) -> list[str]:
+    limpo = re.sub(r"[^a-z0-9]+", " ", _norm(texto))
+    return sorted({t for t in limpo.split() if len(t) >= 2 and t not in _STOPWORDS_PT})
 
 FORBIDDEN_CYPHER_RE = re.compile(
     r"\b(CREATE|MERGE|SET|DELETE|DETACH|REMOVE|DROP|ALTER|LOAD\s+CSV|GRANT|REVOKE|DENY|"
@@ -953,11 +966,161 @@ RETURN produtos AS Produtos,
             "total_linhas": len(rows),
         }
 
+    # ------------------------------------------------------------------
+    # LOOP DE APRENDIZADO DE TEMPLATES APROVADOS (kb/learned_templates.json)
+    # ------------------------------------------------------------------
+
+    def listar_templates_aprendidos(self) -> list[dict]:
+        try:
+            if not LEARNED_TEMPLATES_PATH.is_file():
+                return []
+            data = json.loads(LEARNED_TEMPLATES_PATH.read_text(encoding="utf-8"))
+            return data if isinstance(data, list) else []
+        except Exception:
+            return []
+
+    def _salvar_templates_aprendidos(self, lista: list[dict]) -> None:
+        LEARNED_TEMPLATES_PATH.parent.mkdir(parents=True, exist_ok=True)
+        LEARNED_TEMPLATES_PATH.write_text(json.dumps(lista, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def aprovar_template_aprendido(self, pergunta: str, cypher: str, aprovado_por: str, titulo: str = "") -> dict:
+        q = (pergunta or "").strip()
+        c = (cypher or "").strip().rstrip(";")
+        if not q:
+            return {"erro": "Pergunta de exemplo obrigatória."}
+        ok, motivo = validar_cypher_somente_leitura(c)
+        if not ok:
+            return {"erro": f"Template recusado pela trava Read-Only: {motivo}"}
+
+        # Testa a consulta no grafo antes de aprovar
+        try:
+            self.executar_cypher_leitura(c)
+        except Exception as exc:
+            return {"erro": f"Consulta falhou na validação ao vivo no Neo4j: {exc}"}
+
+        tokens = _tokens_significativos(q)
+        if not tokens:
+            return {"erro": "Pergunta curta demais para gerar assinatura semântica."}
+
+        lista = self.listar_templates_aprendidos()
+        chave_norm = _norm(q)
+        agora = datetime.datetime.now().isoformat(timespec="seconds")
+
+        for item in lista:
+            if _norm(item.get("pergunta_exemplo", "")) == chave_norm:
+                item["cypher"] = c
+                item["tokens"] = tokens
+                item["titulo"] = (titulo or item.get("titulo") or q[:80]).strip()
+                item["aprovado_por"] = aprovado_por
+                item["aprovado_em"] = agora
+                item["ontology_version"] = ONTOLOGY_VERSION
+                self._salvar_templates_aprendidos(lista)
+                return item
+
+        novo_id = f"LRN-{len(lista) + 1:03d}"
+        ids_exist = {x.get("id") for x in lista}
+        n = len(lista) + 1
+        while novo_id in ids_exist:
+            n += 1
+            novo_id = f"LRN-{n:03d}"
+
+        novo = {
+            "id": novo_id,
+            "titulo": (titulo or q[:80]).strip(),
+            "pergunta_exemplo": q,
+            "tokens": tokens,
+            "cypher": c,
+            "aprovado_por": aprovado_por,
+            "aprovado_em": agora,
+            "ontology_version": ONTOLOGY_VERSION,
+            "usos": 0,
+        }
+        lista.insert(0, novo)
+        self._salvar_templates_aprendidos(lista)
+        return novo
+
+    def remover_template_aprendido(self, template_id: str) -> bool:
+        tid = (template_id or "").strip()
+        lista = self.listar_templates_aprendidos()
+        nova = [x for x in lista if x.get("id") != tid]
+        if len(nova) == len(lista):
+            return False
+        self._salvar_templates_aprendidos(nova)
+        return True
+
+    def _buscar_template_aprendido(self, pergunta: str) -> dict | None:
+        q_norm = _norm(pergunta)
+        q_tokens = set(_tokens_significativos(pergunta))
+        if not q_tokens:
+            return None
+        melhor = None
+        melhor_score = 0.0
+        for item in self.listar_templates_aprendidos():
+            if _norm(item.get("pergunta_exemplo", "")) == q_norm:
+                return item
+            it_tokens = set(item.get("tokens") or _tokens_significativos(item.get("pergunta_exemplo", "")))
+            if not it_tokens:
+                continue
+            inter = len(q_tokens & it_tokens)
+            uniao = len(q_tokens | it_tokens)
+            score = inter / uniao if uniao else 0.0
+            if score >= 0.72 and score > melhor_score:
+                melhor_score = score
+                melhor = item
+        return melhor
+
+    def _responder_via_template_aprendido(self, tpl: dict) -> dict:
+        rows = self.executar_cypher_leitura(tpl["cypher"])
+        # Atualiza contador de uso
+        lista = self.listar_templates_aprendidos()
+        for it in lista:
+            if it.get("id") == tpl.get("id"):
+                it["usos"] = int(it.get("usos") or 0) + 1
+                break
+        self._salvar_templates_aprendidos(lista)
+
+        colunas = list(rows[0].keys()) if rows else []
+        if rows:
+            amostra = []
+            for k in colunas[:4]:
+                v = rows[0].get(k)
+                v_fmt = _moeda_br(v) if k.endswith("_BRL") else str(v)
+                amostra.append(f"**{k.replace('_BRL', '').replace('_', ' ')}**: {v_fmt}")
+            resp = (
+                f"⚡ Respondido instantaneamente via **Template Aprendido `{tpl['id']}`** "
+                f"(*aprovado por {tpl.get('aprovado_por', 'Gerente')}*): "
+                f"**{len(rows)} registro(s)** encontrados. 1º resultado: {' · '.join(amostra)}."
+            )
+        else:
+            resp = f"⚡ Template Aprendido **`{tpl['id']}`** executado com sucesso, mas retornou **0 registros** no estado atual do grafo."
+        return {
+            "motor": f"Template Aprendido ({tpl['id']} · Determinístico)",
+            "modo": "template_aprendido",
+            "template_aprendido_id": tpl["id"],
+            "resposta": resp,
+            "cypher": tpl["cypher"],
+            "colunas": colunas,
+            "linhas": rows[:50],
+            "total_linhas": len(rows),
+        }
+
     def perguntar(self, pergunta: str, historico: list[dict] | None = None) -> dict:
         q = (pergunta or "").strip()
         if not q:
             return {"erro": "Digite uma pergunta para consultar o grafo."}
         t0 = time.perf_counter()
+
+        # 1. Verifica primeiro a biblioteca de Templates Aprendidos aprovados (quando pergunta independente)
+        if not historico:
+            tpl = self._buscar_template_aprendido(q)
+            if tpl:
+                try:
+                    res = self._responder_via_template_aprendido(tpl)
+                    res["tempo_ms"] = round((time.perf_counter() - t0) * 1000.0, 1)
+                    return res
+                except Exception:
+                    pass
+
         status = self.obter_status_motor()
         if status["modo"] == "llm":
             try:

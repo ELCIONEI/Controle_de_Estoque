@@ -54,6 +54,7 @@ function trocarAba(aba) {
   }
   const mapa = {
     recomendacoes: ["btn-tab-rec", "aba-recomendacoes"],
+    ruptura: ["btn-tab-rup", "aba-ruptura"],
     pos: ["btn-tab-pos", "aba-pos"],
     minimos: ["btn-tab-min", "aba-minimos"],
     politica: ["btn-tab-pol", "aba-politica"],
@@ -63,6 +64,7 @@ function trocarAba(aba) {
     document.getElementById(secId).classList.toggle("ativa", k === aba);
   });
   if (aba === "recomendacoes") carregarRecomendacoes();
+  if (aba === "ruptura") carregarRupturaDemanda();
   else if (aba === "pos") carregarPOs();
   else if (aba === "minimos") carregarProdutos();
   else if (aba === "politica") carregarPolitica();
@@ -658,6 +660,118 @@ async function salvarPoliticaFaixas() {
   document.getElementById("whatif-box").style.display = "none";
   await carregarFaixas();
   carregarPolitica();
+}
+
+let rupturaGruposCache = [];
+
+async function carregarRupturaDemanda() {
+  const dias = document.getElementById("rup-janela").value || "30";
+  const extra = document.getElementById("rup-extra").value || "7";
+  const resp = await fetch(`/api/compras/ruptura-demanda?dias=${encodeURIComponent(dias)}&cobertura_extra=${encodeURIComponent(extra)}`);
+  if (!resp.ok) return;
+  const d = await resp.json();
+  const r = d.resumo || {};
+  rupturaGruposCache = d.grupos_fornecedor || [];
+
+  document.getElementById("rup-resumo-cards").innerHTML = `
+    <div class="card-acao" style="margin:0; border-left:4px solid #e74c3c;">
+      <small class="muted">🚨 CRÍTICOS (ZERAM ANTES DA ENTREGA)</small>
+      <div style="font-size:24px; font-weight:bold; color:#ec7063; margin-top:4px;">${r.CRITICO ?? 0}</div>
+    </div>
+    <div class="card-acao" style="margin:0; border-left:4px solid #f39c12;">
+      <small class="muted">⚠️ EM ALERTA (COBERTURA CURTA)</small>
+      <div style="font-size:24px; font-weight:bold; color:#f5b041; margin-top:4px;">${r.ALERTA ?? 0}</div>
+    </div>
+    <div class="card-acao" style="margin:0; border-left:4px solid #27ae60;">
+      <small class="muted">✅ COBERTURA SEGURA</small>
+      <div style="font-size:24px; font-weight:bold; color:#2ecc71; margin-top:4px;">${r.SEGURO ?? 0}</div>
+    </div>
+  `;
+
+  const grpBox = document.getElementById("rup-grupos-box");
+  if (!rupturaGruposCache.length) {
+    grpBox.innerHTML = `<div class="card-acao muted">✅ Nenhum fornecedor com risco de ruptura na janela atual.</div>`;
+  } else {
+    grpBox.innerHTML = rupturaGruposCache
+      .map(
+        (g, idx) => `
+      <div class="po-card" style="border-left:4px solid ${g.tem_critico ? "#e74c3c" : "#f39c12"};">
+        <div class="po-head">
+          <div>
+            <strong>${g.fornecedor_nome}</strong>
+            <span class="muted"> · Prazo entrega: ${g.prazo_entrega_dias} dia(s) · ${g.itens.length} item(ns) em risco</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span class="badge ${g.tem_critico ? "badge-vermelho" : "badge-amarelo"}">${g.tem_critico ? "🚨 CRÍTICO" : "⚠️ ALERTA"}</span>
+            <strong>${moeda(g.total_estimado)}</strong>
+            <button class="${g.tem_critico ? "btn-vermelho" : "btn-azul"}" style="padding:7px 12px; font-size:12px;" onclick="criarPoRuptura(${idx}, ${g.tem_critico})">
+              ${g.tem_critico ? "⚡ Gerar PriorityPoS (Demanda Real)" : "📦 Gerar PO (Demanda Real)"}
+            </button>
+          </div>
+        </div>
+        <div class="muted" style="font-size:12px; margin-top:6px;">
+          Itens: ${g.itens.map((x) => `${x.nome} (est: ${x.estoque}, +${x.qtd_sugerida_demanda} un.)`).join(" · ")}
+        </div>
+      </div>
+    `
+      )
+      .join("");
+  }
+
+  const tbody = document.getElementById("tbody-ruptura");
+  const prods = d.produtos || [];
+  tbody.innerHTML = prods
+    .map((p) => {
+      const badgeCls = p.risco === "CRITICO" ? "badge-vermelho" : p.risco === "ALERTA" ? "badge-amarelo" : "badge-verde";
+      const cobTxt = p.dias_cobertura === null ? "∞" : `${p.dias_cobertura} d`;
+      return `
+        <tr class="${p.risco === "CRITICO" ? "alerta" : ""}">
+          <td><strong>${p.nome}</strong> <small class="muted">(${p.setor})</small></td>
+          <td>${p.fornecedor_nome} <small class="muted">(${p.prazo_entrega_dias}d)</small></td>
+          <td class="centro"><strong>${p.estoque}</strong> <small class="muted">/ PO: ${p.em_pedido}</small></td>
+          <td class="centro">${p.vendas_periodo} un. <small class="muted">(${p.media_diaria}/dia)</small></td>
+          <td class="centro"><strong>${cobTxt}</strong></td>
+          <td class="centro">${p.qtd_sugerida_demanda > 0 ? `<strong class="sug-col">+${p.qtd_sugerida_demanda}</strong>` : "--"}</td>
+          <td class="centro"><span class="badge ${badgeCls}">${p.risco}</span></td>
+        </tr>
+      `;
+    })
+    .join("");
+}
+
+async function criarPoRuptura(idxGrupo, prioritario) {
+  const g = rupturaGruposCache[idxGrupo];
+  if (!g || !g.itens.length) return;
+  const resumoCrit = g.itens
+    .slice(0, 3)
+    .map((x) => `${x.nome} (est:${x.estoque}, ${x.media_diaria}/dia)`)
+    .join("; ");
+  const justPadrao = prioritario
+    ? `PRIORITY: Risco de ruptura antes da entrega (${g.prazo_entrega_dias}d) — ${resumoCrit}`
+    : `Reposicao orientada por demanda real PDV (${g.prazo_entrega_dias}d) — ${resumoCrit}`;
+  if (!confirm(`Criar ${prioritario ? "PriorityPoS (direto L3)" : "Pedido de Compra"} para ${g.fornecedor_nome} (${g.itens.length} itens · ${moeda(g.total_estimado)})?`)) {
+    return;
+  }
+  const resp = await fetch("/api/compras/pos", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      fornecedor_id: g.fornecedor_id,
+      matricula_usuario: usuario.matricula,
+      justificativa: justPadrao,
+      prioritario: Boolean(prioritario),
+      itens: g.itens.map((x) => ({
+        codigo_barras: x.codigo,
+        quantidade: x.qtd_sugerida_demanda,
+        quantidade_recomendada: x.qtd_sugerida_demanda,
+        custo_unitario: x.custo_unitario,
+      })),
+    }),
+  });
+  const data = await resp.json();
+  if (!resp.ok) return alert(data.detail || "Falha ao criar PO por demanda.");
+  alert(data.mensagem || "Pedido de compra criado com sucesso!");
+  carregarRupturaDemanda();
 }
 
 document.getElementById("input-busca").addEventListener("input", carregarProdutos);

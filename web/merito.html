@@ -57,6 +57,11 @@
         <button type="button" class="chip-sug" onclick="usarSugestaoIA(this.textContent)">Qual operador teve mais cancelamentos no PDV?</button>
       </div>
 
+      <details id="box-templates-aprendidos" class="ia-cypher-details" style="margin-bottom:12px;">
+        <summary>📚 Templates Aprendidos pela IA (<span id="qtd-tpl-aprendidos">0</span> aprovados — execução instantânea determinística)</summary>
+        <div id="lista-templates-aprendidos" style="margin-top:8px; display:flex; flex-direction:column; gap:6px;"></div>
+      </details>
+
       <div id="historico-ia" class="ia-historico">
         <div class="ia-vazio">
           Faça sua primeira pergunta acima ou clique em uma sugestão rápida — a conversa permanece ativa com memória de contexto até você clicar em <strong>➕ Nova Conversa</strong>.
@@ -259,6 +264,6 @@
     </div>
   </div>
 
-  <script src="/web/js/merito.js?v=8"></script>
+  <script src="/web/js/merito.js?v=9"></script>
 </body>
 </html>

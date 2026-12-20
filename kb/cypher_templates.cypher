@@ -100,3 +100,62 @@ RETURN sol.Matricula AS solicitante, size(cargos) AS cargos_travados;
 // :param ano_mes => '2025-06'
 MATCH (rm:ResumoMensalPDV {AnoMes: $ano_mes})
 RETURN rm.AnoMes AS ano_mes, rm.Faturamento AS faturamento, rm.VendasConcluidas AS concluidas;
+
+// Analise de Risco de Ruptura e Demanda Real do PDV [kind: read]
+// Cruza velocidade real de vendas no PDV com estoque atual, em transito e prazo de entrega do fornecedor.
+// :param dias_janela => 30
+MATCH (st)-[:IS_PRODUTO_DISPONIVEL|IS_PRODUTO_ESTOQUE_BAIXO|IS_PRODUTO_ESGOTADO]->(p:Produto),
+      (ne:NivelEstoque)<-[:TEM_NIVEL_ESTOQUE]-(p)-[:TEM_NIVEL_REPOSICAO]->(nr:NivelReposicao),
+      (p)-[:TEM_NIVEL_PEDIDO]->(np:NivelPedido)
+OPTIONAL MATCH (p)-[:TEM_FORNECEDOR_PRINCIPAL]->(forn:Fornecedor)
+OPTIONAL MATCH (p)-[:PERTENCE_AO_SETOR]->(s:Setor)
+OPTIONAL MATCH (p)<-[it:CONTEM_ITEM]-(v:Venda)<-[:IS_VENDA_CONCLUIDA]-(:VendaConcluidA)
+WHERE v.DataHora >= datetime() - duration({days: $dias_janela})
+RETURN p.CodigoBarras AS codigo,
+       p.NomeProduto AS nome,
+       coalesce(s.NomeSetor, '--') AS setor,
+       head(labels(st)) AS estado_grafo,
+       ne.Quantidade AS estoque,
+       np.QuantidadeEmPedido AS em_pedido,
+       nr.EstoqueMinimo AS estoque_minimo,
+       coalesce(p.CustoUnitario, p.PrecoUnitario * 0.65, 10.0) AS custo_unitario,
+       coalesce(forn.FornecedorID, '') AS fornecedor_id,
+       coalesce(forn.NomeFantasia, 'Sem fornecedor') AS fornecedor_nome,
+       coalesce(forn.PrazoEntregaDias, 3) AS prazo_entrega_dias,
+       coalesce(sum(it.Quantidade), 0) AS vendas_periodo
+ORDER BY ne.Quantidade ASC, vendas_periodo DESC;
+
+// Motor de Recomendacao Cross-Sell e Giro FEFO no PDV [kind: read]
+// Combina co-ocorrencia em cestas de compra, historico do Cliente Clube e lotes em promocao/validade proxima.
+// :param codigos_carrinho => ['7891000358764']
+// :param cliente_id => 'CLI-000'
+// :param limite => 4
+MATCH (st)-[:IS_PRODUTO_DISPONIVEL|IS_PRODUTO_ESTOQUE_BAIXO]->(rec:Produto)-[:TEM_NIVEL_ESTOQUE]->(ne:NivelEstoque)
+WHERE ne.Quantidade > 0 AND NOT rec.CodigoBarras IN $codigos_carrinho
+OPTIONAL MATCH (rec)<-[:CONTEM_ITEM]-(v:Venda)-[:CONTEM_ITEM]->(base:Produto)
+WHERE size($codigos_carrinho) > 0 AND base.CodigoBarras IN $codigos_carrinho
+WITH rec, ne, count(DISTINCT v) AS co_ocorrencias
+OPTIONAL MATCH (rec)<-[:CONTEM_ITEM]-(vc:Venda)-[:VENDA_PARA_CLIENTE]->(cli:Cliente {ClienteID: $cliente_id})
+WHERE $cliente_id <> 'CLI-000'
+WITH rec, ne, co_ocorrencias, count(DISTINCT vc) AS afinidade_cliente
+OPTIONAL MATCH (rec)-[:TEM_LOTE]->(l:Lote)<-[:IS_LOTE_EM_PROMOCAO|IS_LOTE_ATIVO]-(stl)
+WHERE l.QuantidadeLote > 0 AND (stl:LoteEmPromocaO OR (l.DataValidade IS NOT NULL AND l.DataValidade <= date() + duration({days: 45})))
+OPTIONAL MATCH (l)-[:TEVE_PROMOCAO]->(pr:PromocaoLote {Ativa: true})
+WITH rec, ne, co_ocorrencias, afinidade_cliente,
+     count(DISTINCT CASE WHEN stl:LoteEmPromocaO THEN l END) > 0 AS em_promocao,
+     min(l.DataValidade) AS menor_validade,
+     min(coalesce(pr.PrecoPromocional, l.PrecoVenda, rec.PrecoUnitario)) AS preco_efetivo
+WITH rec, ne, co_ocorrencias, afinidade_cliente, em_promocao, menor_validade, preco_efetivo,
+     (co_ocorrencias * 5 + afinidade_cliente * 4 + CASE WHEN em_promocao THEN 3 ELSE 0 END + CASE WHEN menor_validade IS NOT NULL THEN 2 ELSE 0 END) AS score
+WHERE score > 0
+RETURN rec.CodigoBarras AS codigo,
+       rec.NomeProduto AS nome,
+       toFloat(coalesce(preco_efetivo, rec.PrecoUnitario)) AS preco,
+       ne.Quantidade AS estoque,
+       co_ocorrencias AS co_ocorrencias,
+       afinidade_cliente AS afinidade_cliente,
+       em_promocao AS em_promocao,
+       toString(menor_validade) AS lote_validade,
+       score AS score
+ORDER BY score DESC, co_ocorrencias DESC, em_promocao DESC
+LIMIT $limite;

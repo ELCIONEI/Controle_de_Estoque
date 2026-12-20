@@ -1926,6 +1926,225 @@ class ConexaoNeo4j:
             "avisos": avisos,
         }
 
+    def analisar_risco_ruptura_demanda(self, dias_janela: int = 30, dias_cobertura_extra: int = 7):
+        """
+        Previsao de Demanda Real & Alerta de Ruptura (inspirado em DESIGN_stuck_orders / DESIGN_priority_pos):
+        Cruza velocidade real de vendas do PDV com estoque, em transito e prazo de entrega do fornecedor.
+        """
+        janela = max(7, min(365, int(dias_janela or 30)))
+        extra = max(1, min(60, int(dias_cobertura_extra or 7)))
+
+        from template_loader import obter_template
+        tpl = obter_template("Analise de Risco de Ruptura e Demanda Real do PDV")
+        cypher = tpl["cypher"] if tpl else """
+        MATCH (st)-[:IS_PRODUTO_DISPONIVEL|IS_PRODUTO_ESTOQUE_BAIXO|IS_PRODUTO_ESGOTADO]->(p:Produto),
+              (ne:NivelEstoque)<-[:TEM_NIVEL_ESTOQUE]-(p)-[:TEM_NIVEL_REPOSICAO]->(nr:NivelReposicao),
+              (p)-[:TEM_NIVEL_PEDIDO]->(np:NivelPedido)
+        OPTIONAL MATCH (p)-[:TEM_FORNECEDOR_PRINCIPAL]->(forn:Fornecedor)
+        OPTIONAL MATCH (p)-[:PERTENCE_AO_SETOR]->(s:Setor)
+        OPTIONAL MATCH (p)<-[it:CONTEM_ITEM]-(v:Venda)<-[:IS_VENDA_CONCLUIDA]-(:VendaConcluidA)
+        WHERE v.DataHora >= datetime() - duration({days: $dias_janela})
+        RETURN p.CodigoBarras AS codigo,
+               p.NomeProduto AS nome,
+               coalesce(s.NomeSetor, '--') AS setor,
+               head(labels(st)) AS estado_grafo,
+               ne.Quantidade AS estoque,
+               np.QuantidadeEmPedido AS em_pedido,
+               nr.EstoqueMinimo AS estoque_minimo,
+               coalesce(p.CustoUnitario, p.PrecoUnitario * 0.65, 10.0) AS custo_unitario,
+               coalesce(forn.FornecedorID, '') AS fornecedor_id,
+               coalesce(forn.NomeFantasia, 'Sem fornecedor') AS fornecedor_nome,
+               coalesce(forn.PrazoEntregaDias, 3) AS prazo_entrega_dias,
+               coalesce(sum(it.Quantidade), 0) AS vendas_periodo
+        ORDER BY ne.Quantidade ASC, vendas_periodo DESC
+        """
+        rows = self.executar_query(cypher, {"dias_janela": janela}) or []
+
+        itens = []
+        por_fornecedor = {}
+        contadores = {"CRITICO": 0, "ALERTA": 0, "SEGURO": 0}
+
+        for r in rows:
+            est = int(r.get("estoque") or 0)
+            em_po = int(r.get("em_pedido") or 0)
+            est_min = int(r.get("estoque_minimo") or 10)
+            prazo = max(1, int(r.get("prazo_entrega_dias") or 3))
+            vendas = int(r.get("vendas_periodo") or 0)
+            custo = round(float(r.get("custo_unitario") or 10.0), 2)
+
+            media_dia = round(vendas / float(janela), 2)
+            # Se nao houve venda na janela mas esta zerado/baixo, estima taxa minima pela politica de estoque minimo
+            media_efetiva = media_dia if media_dia > 0 else (round(est_min / 15.0, 2) if est <= est_min else 0.0)
+            dias_cob = round(est / media_efetiva, 1) if media_efetiva > 0 else 999.0
+            dias_cob_po = round((est + em_po) / media_efetiva, 1) if media_efetiva > 0 else 999.0
+
+            horizonte = prazo + extra
+            demanda_alvo = int(round(media_efetiva * horizonte))
+            alvo_total = max(demanda_alvo, est_min * 2) if (est == 0 or dias_cob <= horizonte) else demanda_alvo
+            qtd_sug = max(0, alvo_total - (est + em_po))
+            if est == 0 and qtd_sug == 0:
+                qtd_sug = max(10, est_min)
+
+            if est <= 0 or (media_efetiva > 0 and dias_cob <= prazo):
+                risco = "CRITICO"
+            elif est <= est_min or (media_efetiva > 0 and dias_cob <= horizonte):
+                risco = "ALERTA"
+            else:
+                risco = "SEGURO"
+
+            contadores[risco] += 1
+            item = {
+                "codigo": r["codigo"],
+                "nome": r["nome"],
+                "setor": r["setor"],
+                "estado_grafo": r["estado_grafo"],
+                "estoque": est,
+                "em_pedido": em_po,
+                "estoque_minimo": est_min,
+                "vendas_periodo": vendas,
+                "media_diaria": media_dia,
+                "prazo_entrega_dias": prazo,
+                "dias_cobertura": None if dias_cob >= 999.0 else dias_cob,
+                "dias_cobertura_com_po": None if dias_cob_po >= 999.0 else dias_cob_po,
+                "risco": risco,
+                "recomenda_prioritario": risco == "CRITICO",
+                "qtd_sugerida_demanda": qtd_sug,
+                "custo_unitario": custo,
+                "fornecedor_id": r["fornecedor_id"],
+                "fornecedor_nome": r["fornecedor_nome"],
+            }
+            itens.append(item)
+
+            if risco in ("CRITICO", "ALERTA") and qtd_sug > 0 and r["fornecedor_id"]:
+                fid = r["fornecedor_id"]
+                grp = por_fornecedor.setdefault(
+                    fid,
+                    {
+                        "fornecedor_id": fid,
+                        "fornecedor_nome": r["fornecedor_nome"],
+                        "prazo_entrega_dias": prazo,
+                        "tem_critico": False,
+                        "total_estimado": 0.0,
+                        "itens": [],
+                    },
+                )
+                if risco == "CRITICO":
+                    grp["tem_critico"] = True
+                sub = round(qtd_sug * custo, 2)
+                grp["total_estimado"] = round(grp["total_estimado"] + sub, 2)
+                grp["itens"].append(item)
+
+        ordem_risco = {"CRITICO": 0, "ALERTA": 1, "SEGURO": 2}
+        itens.sort(key=lambda x: (ordem_risco[x["risco"]], x["dias_cobertura"] if x["dias_cobertura"] is not None else 9999.0, x["estoque"]))
+        grupos = sorted(por_fornecedor.values(), key=lambda g: (0 if g["tem_critico"] else 1, -g["total_estimado"]))
+
+        return {
+            "dias_janela": janela,
+            "dias_cobertura_extra": extra,
+            "resumo": contadores,
+            "grupos_fornecedor": grupos,
+            "produtos": itens,
+        }
+
+    def recomendar_cross_sell_pdv(self, codigos_carrinho=None, cliente_id: str = "CLI-000", limite: int = 4):
+        """
+        Motor de Recomendacao Cross-Sell + Giro FEFO no PDV (inspirado no Recommendation Engine do NorthWind PLUS):
+        Combina co-ocorrencia em cestas de compra, afinidade do Cliente Clube e lotes em promocao/validade proxima.
+        """
+        cods = [c.strip() for c in (codigos_carrinho or []) if c and c.strip()]
+        cid = (cliente_id or "CLI-000").strip() or "CLI-000"
+        lim = max(1, min(8, int(limite or 4)))
+
+        from template_loader import obter_template
+        tpl = obter_template("Motor de Recomendacao Cross-Sell e Giro FEFO no PDV")
+        cypher = tpl["cypher"] if tpl else """
+        MATCH (st)-[:IS_PRODUTO_DISPONIVEL|IS_PRODUTO_ESTOQUE_BAIXO]->(rec:Produto)-[:TEM_NIVEL_ESTOQUE]->(ne:NivelEstoque)
+        WHERE ne.Quantidade > 0 AND NOT rec.CodigoBarras IN $codigos_carrinho
+        OPTIONAL MATCH (rec)<-[:CONTEM_ITEM]-(v:Venda)-[:CONTEM_ITEM]->(base:Produto)
+        WHERE size($codigos_carrinho) > 0 AND base.CodigoBarras IN $codigos_carrinho
+        WITH rec, ne, count(DISTINCT v) AS co_ocorrencias
+        OPTIONAL MATCH (rec)<-[:CONTEM_ITEM]-(vc:Venda)-[:VENDA_PARA_CLIENTE]->(cli:Cliente {ClienteID: $cliente_id})
+        WHERE $cliente_id <> 'CLI-000'
+        WITH rec, ne, co_ocorrencias, count(DISTINCT vc) AS afinidade_cliente
+        OPTIONAL MATCH (rec)-[:TEM_LOTE]->(l:Lote)<-[:IS_LOTE_EM_PROMOCAO|IS_LOTE_ATIVO]-(stl)
+        WHERE l.QuantidadeLote > 0 AND (stl:LoteEmPromocaO OR (l.DataValidade IS NOT NULL AND l.DataValidade <= date() + duration({days: 45})))
+        OPTIONAL MATCH (l)-[:TEVE_PROMOCAO]->(pr:PromocaoLote {Ativa: true})
+        WITH rec, ne, co_ocorrencias, afinidade_cliente,
+             count(DISTINCT CASE WHEN stl:LoteEmPromocaO THEN l END) > 0 AS em_promocao,
+             min(l.DataValidade) AS menor_validade,
+             min(coalesce(pr.PrecoPromocional, l.PrecoVenda, rec.PrecoUnitario)) AS preco_efetivo
+        WITH rec, ne, co_ocorrencias, afinidade_cliente, em_promocao, menor_validade, preco_efetivo,
+             (co_ocorrencias * 5 + afinidade_cliente * 4 + CASE WHEN em_promocao THEN 3 ELSE 0 END + CASE WHEN menor_validade IS NOT NULL THEN 2 ELSE 0 END) AS score
+        WHERE score > 0
+        RETURN rec.CodigoBarras AS codigo,
+               rec.NomeProduto AS nome,
+               toFloat(coalesce(preco_efetivo, rec.PrecoUnitario)) AS preco,
+               ne.Quantidade AS estoque,
+               co_ocorrencias AS co_ocorrencias,
+               afinidade_cliente AS afinidade_cliente,
+               em_promocao AS em_promocao,
+               toString(menor_validade) AS lote_validade,
+               score AS score
+        ORDER BY score DESC, co_ocorrencias DESC, em_promocao DESC
+        LIMIT $limite
+        """
+        rows = self.executar_query(cypher, {"codigos_carrinho": cods, "cliente_id": cid, "limite": lim}) or []
+
+        # Fallback: se carrinho vazio e nao ha lotes vencendo/em promocao, retorna top vendidos disponiveis
+        if not rows:
+            rows = self.executar_query(
+                """
+                MATCH (st)-[:IS_PRODUTO_DISPONIVEL|IS_PRODUTO_ESTOQUE_BAIXO]->(rec:Produto)-[:TEM_NIVEL_ESTOQUE]->(ne:NivelEstoque)
+                WHERE ne.Quantidade > 0 AND NOT rec.CodigoBarras IN $codigos_carrinho
+                OPTIONAL MATCH (rec)<-[it:CONTEM_ITEM]-(:Venda)
+                RETURN rec.CodigoBarras AS codigo,
+                       rec.NomeProduto AS nome,
+                       toFloat(rec.PrecoUnitario) AS preco,
+                       ne.Quantidade AS estoque,
+                       0 AS co_ocorrencias,
+                       0 AS afinidade_cliente,
+                       false AS em_promocao,
+                       null AS lote_validade,
+                       coalesce(sum(it.Quantidade), 1) AS score
+                ORDER BY score DESC
+                LIMIT $limite
+                """,
+                {"codigos_carrinho": cods, "limite": lim},
+            ) or []
+
+        recomendacoes = []
+        for r in rows:
+            co = int(r.get("co_ocorrencias") or 0)
+            af = int(r.get("afinidade_cliente") or 0)
+            promo = bool(r.get("em_promocao"))
+            val = _formatar_data_br(r.get("lote_validade"))
+            if co > 0 and promo:
+                motivo = f"🛒 Combina com a cesta ({co}x) + 🏷️ Promoção"
+            elif co > 0:
+                motivo = f"🛒 Quem levou estes itens também levou ({co}x)"
+            elif af > 0:
+                motivo = f"⭐ Favorito do Cliente Clube ({af} compra(s))"
+            elif promo:
+                motivo = "🏷️ Lote em Promoção FEFO"
+            elif val:
+                motivo = f"⏳ Giro FEFO (val. {val})"
+            else:
+                motivo = "🔥 Mais vendido da loja"
+
+            recomendacoes.append({
+                "codigo": r["codigo"],
+                "nome": r["nome"],
+                "preco": round(float(r.get("preco") or 0.0), 2),
+                "estoque": int(r.get("estoque") or 0),
+                "em_promocao": promo,
+                "lote_validade": val,
+                "co_ocorrencias": co,
+                "afinidade_cliente": af,
+                "score": int(r.get("score") or 0),
+                "motivo": motivo,
+            })
+        return recomendacoes
+
     def recomendar_reposicao_por_fornecedor(self):
         """
         Agrupa todos os produtos abaixo do minimo (estoque + em_pedido <= estoque_minimo)

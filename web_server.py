@@ -838,6 +838,15 @@ class WhatIfFaixasRequest(BaseModel):
     dias_historico: Optional[int] = 90
 
 
+@app.get("/api/compras/ruptura-demanda")
+def ruptura_demanda_web(dias: int = 30, cobertura_extra: int = 7):
+    return db.analisar_risco_ruptura_demanda(dias_janela=dias, dias_cobertura_extra=cobertura_extra)
+
+@app.get("/api/pdv/recomendacoes")
+def recomendacoes_pdv_web(codigos: str = "", cliente_id: str = "CLI-000", limite: int = 4):
+    lista = [c.strip() for c in (codigos or "").split(",") if c.strip()]
+    return {"recomendacoes": db.recomendar_cross_sell_pdv(lista, cliente_id=cliente_id, limite=limite)}
+
 @app.get("/api/compras/faixas")
 def faixas_aprovacao_web():
     return {
@@ -1277,6 +1286,13 @@ def status_ia_grafo_web(matricula_solicitante: str):
     _exigir_gerente_merito(matricula_solicitante)
     return agente_ia.obter_status_motor()
 
+class AprovarTemplateIARequest(BaseModel):
+    matricula_solicitante: str
+    pergunta: str
+    cypher: str
+    titulo: Optional[str] = ""
+
+
 @app.post("/api/merito/perguntar")
 def perguntar_ia_grafo_web(dados: PerguntarGrafoRequest):
     _exigir_gerente_merito(dados.matricula_solicitante)
@@ -1284,6 +1300,28 @@ def perguntar_ia_grafo_web(dados: PerguntarGrafoRequest):
     if "erro" in res:
         raise HTTPException(status_code=400, detail=res["erro"])
     return res
+
+@app.get("/api/merito/ia/templates-aprendidos")
+def listar_templates_aprendidos_web(matricula_solicitante: str):
+    _exigir_gerente_merito(matricula_solicitante)
+    return {"templates": agente_ia.listar_templates_aprendidos()}
+
+@app.post("/api/merito/ia/aprovar-template")
+def aprovar_template_ia_web(dados: AprovarTemplateIARequest):
+    _exigir_gerente_merito(dados.matricula_solicitante)
+    func = db.buscar_funcionario(dados.matricula_solicitante.strip())
+    aprovador = f"{func['nome']} ({func['matricula']})" if func else dados.matricula_solicitante.strip()
+    res = agente_ia.aprovar_template_aprendido(dados.pergunta, dados.cypher, aprovador, dados.titulo or "")
+    if "erro" in res:
+        raise HTTPException(status_code=400, detail=res["erro"])
+    return {"mensagem": f"Consulta aprovada como Template Aprendido {res['id']}!", "template": res}
+
+@app.delete("/api/merito/ia/templates-aprendidos/{tid}")
+def remover_template_aprendido_web(tid: str, matricula_solicitante: str):
+    _exigir_gerente_merito(matricula_solicitante)
+    if not agente_ia.remover_template_aprendido(tid):
+        raise HTTPException(status_code=404, detail="Template aprendido não encontrado.")
+    return {"mensagem": f"Template {tid} removido."}
 
 if __name__ == "__main__":
     import uvicorn

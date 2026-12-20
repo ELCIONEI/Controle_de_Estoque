@@ -57,7 +57,7 @@ flowchart LR
 ### 🛒 Frente de Caixa — PDV Pro (`web/pdv.html`)
 * **Segregação de Funções:** Apenas usuários com perfil **`Operador de Caixa`** (`PermissaoPDV = true`) podem registrar vendas; supervisores e gerentes atuam em liberações, auditoria e gestão de equipe.
 * **Hero Card do Último Item Bipado:** Foto real do produto, peso/volume, setor, **Lote FEFO + Validade** e selo **`🏷️ PROMOÇÃO (De/Por)`** aplicado automaticamente quando o lote FEFO estiver em `:LoteEmPromocaO`.
-* **Clube Markt-Plus (Fidelidade `F8`):** Busca normalizada por CPF/CNPJ, **cadastro rápido inline** no próprio caixa e aplicação automática de desconto por nível (`Ouro 8%`, `Prata 5%`, `Bronze 3%`) persistido em `CONTEM_ITEM.Desconto` e impresso no cupom.
+* **Clube Markt-Plus (Fidelidade `F8`) & Recomendação Cross-Sell / FEFO:** Busca normalizada por CPF/CNPJ, **cadastro rápido inline** no caixa, desconto automático por nível (`Ouro 8%`, `Prata 5%`, `Bronze 3%`) e painel em tempo real **✨ Sugestões do Grafo** combinando co-ocorrência em cestas, afinidade do cliente Clube e giro de lotes FEFO em promoção.
 * **Operação de Caixa Completa:** Multiplicador `Qtd*EAN`, busca por nome (`F2`), seleção de Caixa (`Caixa 01` a `Caixa 06`), 6 formas de pagamento, calculadora de troco, **QR Code PIX** dinâmico, simulação TEF e **Cupom Não-Fiscal imprimível**.
 * **Controles de Segurança:** Cancelamento remoto (`F4`) com destaque visual pulsante (`⏳ CANCELAMENTO PENDENTE`), bloqueio de fechamento de caixa com itens bipados e exigência de **Cartão Magnético / Crachá ou Senha de Gerente/Supervisor** para fechar o caixa ou lançar quantidades acima do limite (`PDV_LIMITE_QTD_SEM_GERENTE`).
 
@@ -66,14 +66,14 @@ flowchart LR
 * **Multi-Lote FEFO & Promoções (`:PromocaoLote`):** Adição de novos lotes, controle de promoções por lote com cálculo de **tempo total em promoção**, **tempo de permanência no estoque até esgotamento** e **lucro/margem real realizada** por lote via `[:BAIXOU_DO_LOTE]`.
 
 ### 📋 Setor de Compras & Pedidos Governados (`web/compras.html`)
-* **Reposição Consolidada (`1 PO / Fornecedor`):** Agrupa produtos abaixo do mínimo por fornecedor e sinaliza desvios **`> 3×` ou `< 1/3`** da quantidade recomendada.
+* **Reposição Consolidada (`1 PO / Fornecedor`) & Alerta de Ruptura por Demanda Real:** Agrupa produtos abaixo do mínimo por fornecedor (sinalizando desvios `> 3×` ou `< 1/3`) e calcula **velocidade real de vendas/dia no PDV × prazo de entrega do fornecedor**, gerando **`PriorityPoS`** direto quando há risco de ruptura antes da entrega.
 * **Cascata Real `L1 → L2 → L3` (*passthrough*) + `PriorityPoS`:** Pedidos acima da faixa exigem vistos sequenciais (`HAS_L1_PO_APPROVAL` → `HAS_L2_PO_APPROVAL` → `HAS_L3_PO_APPROVAL`); pedidos prioritários exigem aprovação direta em `L3`.
 * **Resubmissão Auditável (`HAS_PREVIOUS_PO`):** POs rejeitados podem ser ajustados e reenviados sem perder o histórico.
 * **Fluxo Pós-Aprovação:** `Gerente de Compras` submete o PO aprovado ao fornecedor (`HAS_BUYER_PO_APPROVAL`) → `Conferente de Recebimento` confere a entrega informando **Lote, Fabricação, Validade e Preço de Venda reais** (`HAS_WAREHOUSE_DELIVERY` + `GEROU_LOTE`) → `Financeiro` paga e encerra (`HAS_FINANCE_PAYMENT` → `ClosedPoS`).
 * **Política de Faixas (`:PolicyChange`) & Simulador What-If (`Read-Only`):** Alteração governada e contígua (`0 < L1 < L2 < L3`) restrita a **Gerente Geral**, **Gerente de Compras** e **Administrador**, com ensaio **What-If em cópia somente leitura** antes da confirmação.
 
 ### 🏆 Busca Avançada, Mérito & Assistente IA do Grafo (`web/merito.html` · `agente_grafo.py`)
-* **Assistente IA do Grafo (Text-to-Cypher Read-Only):** Perguntas em português livre respondidas **exclusivamente com dados reais do grafo `mercadoplus`** usando **Google Gemini** com schema `GRAPH TYPE` dinâmico, **memória conversacional multi-turno** (até clicar em `➕ Nova Conversa`) e inspeção da query Cypher executada.
+* **Assistente IA do Grafo (Text-to-Cypher Read-Only + Loop de Aprendizado):** Perguntas em português livre respondidas **exclusivamente com dados reais do grafo `mercadoplus`** usando **Google Gemini** com schema `GRAPH TYPE` + `kb/semantics.json`, **memória conversacional multi-turno** e botão **⭐ Aprovar como Template** para transformar consultas validadas em templates determinísticos instantâneos.
 * **Ranking de Desempenho & Pontualidade:** Filtros por período, setor, cargo, pontualidade, zero faltas e vendas; **Supervisores** são pontuados pela performance da equipe subordinada (`REPORTA_PARA`) e liberações no PDV (`DECIDIDO_POR`).
 * **Premiados do Ano (`:Premiacao`) & Espelho de Ponto:** Registro auditável de premiações gerenciais e consulta de banco de horas (4 batidas) dos últimos 30 dias.
 
@@ -188,7 +188,9 @@ pytest tests/ -v
 python tests/markt_plus_stress_test.py --help
 ```
 
-### 5. Iniciar o servidor web (Local ou em Rede LAN)
+### 5. Iniciar o servidor web ou simulação em 1 clique (Windows `.bat` ou terminal)
+* **Lançadores de 1 clique na raiz:** `rodar_sistema.bat` (Web/LAN), `rodar_readiness.bat` (Invariantes), `rodar_simulacao_full.bat` (6 loops concorrentes) e `rodar_simulacao_agentes.bat` (modo `agents` — 5 loops sem `po-criacao`, regra *One writer per job*).
+
 ```powershell
 # Local:
 uvicorn web_server:app --reload

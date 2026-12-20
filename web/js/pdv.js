@@ -297,6 +297,59 @@ function desenharCarrinho() {
     econEl.classList.add("oculto");
     brutoEl.textContent = "";
   }
+  agendarRecomendacoesPdv();
+}
+
+let _timerRecPdv = null;
+function agendarRecomendacoesPdv() {
+  clearTimeout(_timerRecPdv);
+  _timerRecPdv = setTimeout(carregarRecomendacoesPdv, 220);
+}
+
+async function carregarRecomendacoesPdv() {
+  const grid = document.getElementById("grid-recomendacoes-pdv");
+  const st = document.getElementById("lbl-rec-status");
+  if (!grid) return;
+  const codigos = [...new Set(listaItens.map((i) => i.produto.codigo_barras))].join(",");
+  const cliId = clienteAtual?.id || "CLI-000";
+  try {
+    const resp = await fetch(`/api/pdv/recomendacoes?codigos=${encodeURIComponent(codigos)}&cliente_id=${encodeURIComponent(cliId)}&limite=4`);
+    if (!resp.ok) return;
+    const data = await resp.json();
+    const lista = data.recomendacoes || [];
+    if (st) st.textContent = codigos ? "Baseado na cesta atual" : "Ofertas & Mais vendidos";
+    if (!lista.length) {
+      grid.innerHTML = `<div class="muted" style="grid-column:1/-1; font-size:12px;">Sem sugestões no momento.</div>`;
+      return;
+    }
+    grid.innerHTML = lista
+      .map(
+        (r) => `
+      <div class="rec-item ${r.em_promocao ? "promo" : ""}">
+        <div>
+          <div class="rec-nome">${r.nome}</div>
+          <div class="rec-motivo">${r.motivo}</div>
+        </div>
+        <div class="rec-foot">
+          <span class="rec-preco">${formatarMoeda(r.preco)}</span>
+          <button type="button" class="btn-rec-add" onclick="adicionarRecomendadoPdv('${r.codigo}')">+ Add</button>
+        </div>
+      </div>
+    `
+      )
+      .join("");
+  } catch (_) {}
+}
+
+async function adicionarRecomendadoPdv(codigo) {
+  const resp = await fetch(`/api/pdv/produto/${encodeURIComponent(codigo)}`);
+  if (!resp.ok) {
+    mostrarMsgLeitura("Produto indisponível no estoque.", true);
+    return;
+  }
+  const prod = await resp.json();
+  tentarAdicionarProduto(prod, 1);
+  inputCodigo.focus();
 }
 
 // Seleção visual da Forma de Pagamento

@@ -145,6 +145,11 @@ async function enviarPerguntaIA() {
 
     const card = document.createElement("div");
     card.className = "ia-msg-card";
+    const podeAprovar =
+      data.cypher &&
+      !String(data.cypher).startsWith("//") &&
+      data.modo !== "template_aprendido";
+    const btnAprovarId = `btn-aprov-tpl-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
     card.innerHTML = `
       <div class="ia-pergunta-titulo">💬 Turno #${numTurno} — "${pergunta.replace(/</g, "&lt;")}"</div>
       ${avisoFb}
@@ -156,10 +161,22 @@ async function enviarPerguntaIA() {
       </details>
       <div class="ia-meta-bar">
         <span>Motor: <strong>${data.motor}</strong></span>
-        <span>${data.total_linhas} registro(s) · ${data.tempo_ms} ms</span>
+        <span style="display:flex; align-items:center; gap:8px;">
+          ${podeAprovar ? `<button id="${btnAprovarId}" type="button" class="chip-sug" style="border-color:#27ae60; color:#abebc6;">⭐ Aprovar como Template</button>` : ""}
+          <span>${data.total_linhas} registro(s) · ${data.tempo_ms} ms</span>
+        </span>
       </div>
     `;
     hist.prepend(card);
+    if (podeAprovar) {
+      const btnA = document.getElementById(btnAprovarId);
+      if (btnA) {
+        btnA.onclick = () => aprovarTemplateAprendido(pergunta, data.cypher, btnA);
+      }
+    }
+    if (data.modo === "template_aprendido") {
+      carregarTemplatesAprendidos();
+    }
     inp.value = "";
     inp.placeholder = "Continue a conversa (ex: 'e qual o cargo dele?', 'ele mora em qual bairro?') ou clique em ➕ Nova Conversa...";
   } finally {
@@ -172,6 +189,72 @@ async function enviarPerguntaIA() {
 document.getElementById("input-pergunta-ia").addEventListener("keydown", (e) => {
   if (e.key === "Enter") enviarPerguntaIA();
 });
+
+async function carregarTemplatesAprendidos() {
+  const box = document.getElementById("lista-templates-aprendidos");
+  const qtdEl = document.getElementById("qtd-tpl-aprendidos");
+  if (!box) return;
+  try {
+    const resp = await fetch(`/api/merito/ia/templates-aprendidos?matricula_solicitante=${encodeURIComponent(usuario.matricula)}`);
+    if (!resp.ok) return;
+    const data = await resp.json();
+    const lista = data.templates || [];
+    if (qtdEl) qtdEl.textContent = String(lista.length);
+    if (!lista.length) {
+      box.innerHTML = `<div class="muted" style="font-size:12px;">Nenhum template aprovado ainda. Faça uma pergunta e clique em <strong>⭐ Aprovar como Template</strong> na resposta.</div>`;
+      return;
+    }
+    box.innerHTML = lista
+      .map(
+        (t) => `
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; background:#151824; border:1px solid #2b3248; border-radius:8px; padding:7px 10px; font-size:12px;">
+        <div>
+          <strong style="color:#85c1e9;">${t.id}</strong> · "${(t.pergunta_exemplo || "").replace(/</g, "&lt;")}"
+          <small class="muted"> · ${t.usos || 0} uso(s) · por ${t.aprovado_por || "Gerente"}</small>
+        </div>
+        <div style="display:flex; gap:6px; flex-shrink:0;">
+          <button type="button" class="chip-sug" onclick="usarSugestaoIA('${(t.pergunta_exemplo || "").replace(/'/g, "\\'")}')">▶ Executar</button>
+          <button type="button" class="chip-sug" style="border-color:#c0392b; color:#f1948a;" onclick="removerTemplateAprendido('${t.id}')">✕</button>
+        </div>
+      </div>
+    `
+      )
+      .join("");
+  } catch (_) {}
+}
+
+async function aprovarTemplateAprendido(pergunta, cypher, btnEl) {
+  btnEl.disabled = true;
+  btnEl.textContent = "⏳ Salvando...";
+  const resp = await fetch("/api/merito/ia/aprovar-template", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      matricula_solicitante: usuario.matricula,
+      pergunta,
+      cypher,
+    }),
+  });
+  const data = await resp.json();
+  if (!resp.ok) {
+    alert(data.detail || "Não foi possível aprovar este template.");
+    btnEl.disabled = false;
+    btnEl.textContent = "⭐ Aprovar como Template";
+    return;
+  }
+  btnEl.textContent = `✅ Aprovado (${data.template?.id || "OK"})`;
+  carregarTemplatesAprendidos();
+}
+
+async function removerTemplateAprendido(tid) {
+  if (!confirm(`Remover o template aprendido ${tid}?`)) return;
+  const resp = await fetch(`/api/merito/ia/templates-aprendidos/${encodeURIComponent(tid)}?matricula_solicitante=${encodeURIComponent(usuario.matricula)}`, {
+    method: "DELETE",
+  });
+  if (resp.ok) carregarTemplatesAprendidos();
+}
+
+carregarTemplatesAprendidos();
 
 function limparFiltros() {
   document.getElementById("f-busca").value = "";

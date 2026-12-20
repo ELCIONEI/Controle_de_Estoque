@@ -406,6 +406,48 @@ kbd {
 .cupom-acoes { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; }
 .cupom-acoes button { margin-bottom: 0; }
 
+/* Motor de Recomendacao Cross-Sell + Giro FEFO */
+.card-recomendacoes {
+  background: #111622;
+  border: 1px solid #263147;
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.rec-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+.rec-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+@media (max-width: 1100px) { .rec-grid { grid-template-columns: repeat(2, 1fr); } }
+.rec-item {
+  background: #171e2e;
+  border: 1px solid #2b3854;
+  border-radius: 9px;
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5px;
+}
+.rec-item.promo { border-color: #d97706; background: rgba(217, 119, 6, 0.1); }
+.rec-nome { font-size: 12px; font-weight: 700; color: #f1f5f9; line-height: 1.25; }
+.rec-motivo { font-size: 10px; color: #93c5fd; }
+.rec-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 2px; }
+.rec-preco { font-size: 12px; font-weight: 800; color: #34d399; }
+.btn-rec-add {
+  padding: 4px 8px; border: none; border-radius: 6px; background: #1f6aa5;
+  color: #fff; font-size: 11px; font-weight: 700; cursor: pointer;
+}
+.btn-rec-add:hover { background: #2563eb; }
+
 @media print {
   body * { visibility: hidden; }
   #cupom-visual, #cupom-visual * { visibility: visible; }

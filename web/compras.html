@@ -22,6 +22,7 @@
   <main class="container">
     <div class="tabs">
       <button id="btn-tab-rec" class="tab-btn ativa" onclick="trocarAba('recomendacoes')">🚚 Reposição por Fornecedor (1 PO/Fornecedor)</button>
+      <button id="btn-tab-rup" class="tab-btn" onclick="trocarAba('ruptura')">🚨 Risco de Ruptura &amp; Demanda Real</button>
       <button id="btn-tab-pos" class="tab-btn" onclick="trocarAba('pos')">📋 Ciclo de POs (L1→L2→L3)</button>
       <button id="btn-tab-min" class="tab-btn" onclick="trocarAba('minimos')">⚙️ Estoque Mínimo (:Nivel-Reposicao)</button>
       <button id="btn-tab-pol" class="tab-btn" onclick="trocarAba('politica')">⚖️ Política de Faixas - (L1→L2→L3)</button>
@@ -33,6 +34,45 @@
         <strong>Regra Markt-Plus:</strong> 1 Pedido de Compra consolidado por Fornecedor (impede fatiamento de PO para driblar alçadas L2/L3). Desvios acima de <code>3×</code> ou abaixo de <code>1/3</code> da recomendação são sinalizados automaticamente.
       </div>
       <div id="lista-recomendacoes" class="lista-pos"></div>
+    </section>
+
+    <!-- ABA 1B: RISCO DE RUPTURA & DEMANDA REAL DO PDV (PriorityPoS INTELIGENTE) -->
+    <section id="aba-ruptura" class="painel">
+      <div class="info-banner" style="border-left-color:#e74c3c;">
+        <strong>Previsão de Demanda Real (PDV × Prazo do Fornecedor):</strong> calcula a velocidade média de saída no PDV e quantos dias restam antes da ruptura. Produtos que zeram antes da entrega do fornecedor são sinalizados como <strong>CRÍTICOS</strong> com sugestão direta de <code>PriorityPoS</code>.
+      </div>
+      <div class="barra-topo" style="margin-bottom:14px;">
+        <select id="rup-janela" onchange="carregarRupturaDemanda()">
+          <option value="14">Janela PDV: últimos 14 dias</option>
+          <option value="30" selected>Janela PDV: últimos 30 dias</option>
+          <option value="60">Janela PDV: últimos 60 dias</option>
+          <option value="90">Janela PDV: últimos 90 dias</option>
+        </select>
+        <select id="rup-extra" onchange="carregarRupturaDemanda()">
+          <option value="7" selected>Margem de segurança: +7 dias</option>
+          <option value="14">Margem de segurança: +14 dias</option>
+          <option value="21">Margem de segurança: +21 dias</option>
+        </select>
+        <button class="btn-azul" onclick="carregarRupturaDemanda()">🔄 Recalcular Demanda</button>
+      </div>
+      <div id="rup-resumo-cards" style="display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-bottom:14px;"></div>
+      <div id="rup-grupos-box" class="lista-pos" style="margin-bottom:16px;"></div>
+      <div class="tabela-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>PRODUTO</th>
+              <th>FORNECEDOR (PRAZO)</th>
+              <th class="centro">ESTOQUE / EM PO</th>
+              <th class="centro">VENDAS (MÉDIA/DIA)</th>
+              <th class="centro">COBERTURA</th>
+              <th class="centro">SUGESTÃO DEMANDA</th>
+              <th class="centro">RISCO</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-ruptura"></tbody>
+        </table>
+      </div>
     </section>
 
     <!-- ABA 2: CICLO COMPLETO DE POs (CASCATA L1->L2->L3, RESUBMISSÃO, RECEBIMENTO, FINANCEIRO) -->
@@ -165,6 +205,6 @@
     </div>
   </div>
 
-  <script src="/web/js/compras.js?v=7"></script>
+  <script src="/web/js/compras.js?v=8"></script>
 </body>
 </html>

@@ -8,8 +8,9 @@ venv/
 # Segredos e variáveis de ambiente
 .env
 
-# Arquivos operacionais / backups de expurgo 12 meses
+# Arquivos operacionais / backups de expurgo 12 meses e templates aprendidos em runtime
 arquivos_expurgados_pdv/
+kb/learned_templates.json
 
 # Sistema e IDEs
 .DS_Store

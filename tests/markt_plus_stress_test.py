@@ -723,7 +723,8 @@ def verificar_invariantes(driver: Driver, database: str) -> list[str]:
 
 def main():
     parser = argparse.ArgumentParser(description="Markt-Plus Concurrency Stress Harness (6 loops Neo4j + APOC Lock).")
-    parser.add_argument("--loop", required=True, choices=["all", *LOOPS.keys()], help="Loop a executar ou 'all' para todos os 6 em paralelo.")
+    parser.add_argument("--loop", required=True, choices=["all", *LOOPS.keys()], help="Loop a executar ou 'all' para todos os loops do modo.")
+    parser.add_argument("--modo", choices=["full", "agents"], default="full", help="'full' = 6 loops; 'agents' = 5 loops sem po-criacao (One writer per job: humanos/IA operam Compras).")
     parser.add_argument("--rate", type=float, default=30.0, help="Execucoes por minuto por loop (padrao: 30).")
     parser.add_argument("--duracao", type=int, default=30, help="Duracao em segundos (0 = infinito ate Ctrl+C; padrao: 30s).")
     parser.add_argument("--database", default=os.getenv("NEO4J_STRESS_DATABASE", "marktplus-stress"), help="Database alvo (recomendado: marktplus-stress).")
@@ -749,8 +750,14 @@ def main():
         ],
     )
     try:
-        nomes = list(LOOPS.keys()) if args.loop == "all" else [args.loop]
-        log.info(f"Iniciando stress test no database='{args.database}' | loops={nomes} | rate={args.rate}/min | duracao={args.duracao}s")
+        if args.loop == "all":
+            nomes = [k for k in LOOPS.keys() if not (args.modo == "agents" and k == "po-criacao")]
+        else:
+            if args.modo == "agents" and args.loop == "po-criacao":
+                print("BLOQUEADO (One writer per job): no modo 'agents', po-criacao fica sob controle da UI/IA.")
+                sys.exit(2)
+            nomes = [args.loop]
+        log.info(f"Iniciando stress test no database='{args.database}' | modo={args.modo} | loops={nomes} | rate={args.rate}/min | duracao={args.duracao}s")
 
         resultados: list[RunStats] = []
         threads = []
